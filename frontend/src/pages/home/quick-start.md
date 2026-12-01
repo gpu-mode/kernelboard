@@ -1,8 +1,12 @@
+Run your kernel on GPU MODE's hosted GPUs with `popcorn-cli`. You don't need a local GPU.
+
 ## 1) Install `popcorn-cli`
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/gpu-mode/popcorn-cli/main/install.sh | bash
 ```
+
+Restart your terminal after installation. For Windows, follow the [installation guide](https://github.com/gpu-mode/popcorn-cli#installation).
 
 ## 2) Register your account
 
@@ -10,18 +14,26 @@ curl -fsSL https://raw.githubusercontent.com/gpu-mode/popcorn-cli/main/install.s
 popcorn-cli register discord
 ```
 
-## 3) Setup a project
+You can also use `popcorn-cli register github`.
 
-Setup your project with a working example and agent skills for Codex or Claude Code.
+## 3) Download a starter kernel
+
+In a new project folder, download the PMPP v3 grayscale example:
 
 ```bash
-popcorn-cli setup
+curl -fLO https://raw.githubusercontent.com/gpu-mode/reference-kernels/main/problems/pmpp_v3/grayscale_py/submission.py
 ```
 
-## 4) Submit to leaderboard
+In Windows PowerShell, use `curl.exe` in place of `curl` for this download.
+
+## 4) Make your first submission
 
 ```bash
 popcorn-cli submit --gpu A100 --leaderboard grayscale_v3 --mode leaderboard submission.py
 ```
 
-For a full overview of the commands, check out the [popcorn-cli repo](https://github.com/gpu-mode/popcorn-cli).
+The CLI reports your result. Open the grayscale_v3 leaderboard to see the rankings, then edit `submission.py` and submit again.
+
+For another problem, use its Starter Code tab and change `--leaderboard` and `--gpu` to match. You can also run `popcorn-cli setup` to choose a problem and create a project with a starter kernel and agent skills; enter the folder it creates before submitting.
+
+See the [popcorn-cli documentation](https://github.com/gpu-mode/popcorn-cli) for more commands.

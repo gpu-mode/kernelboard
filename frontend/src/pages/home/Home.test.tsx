@@ -81,6 +81,40 @@ describe("Home", () => {
     vi.mocked(dateUtils.shouldHideTimeRemaining).mockReset().mockReturnValue(false);
   });
 
+  it.each(["grayscale_v3", "competition_problem"])(
+    "opens the CLI guide from %s without a browser submission picker",
+    async (name) => {
+      vi.mocked(apiHook.fetcherApiCallback).mockReturnValue({
+        data: {
+          leaderboards: [{
+            id: 778,
+            name,
+            deadline: "2099-01-01",
+            gpu_types: ["A100"],
+            rankings: {},
+          }],
+        },
+        loading: false,
+        hasLoaded: true,
+        error: null,
+        errorStatus: null,
+        call: mockCall,
+      });
+      const user = userEvent.setup();
+      renderWithProviders(<Home />);
+
+      expect(screen.queryByRole("button", { name: /submit via browser/i })).not.toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "Make your first submission" }));
+      const dialog = await screen.findByRole("dialog", { name: "Make your first submission" });
+      expect(await within(dialog).findByRole("heading", { name: "3) Download a starter kernel" })).toBeInTheDocument();
+      expect(dialog).toHaveTextContent("popcorn-cli submit --gpu A100 --leaderboard grayscale_v3 --mode leaderboard submission.py");
+      expect(screen.queryByText("Select an active leaderboard")).not.toBeInTheDocument();
+      expect(screen.getByTestId("current-location")).toHaveTextContent("/home");
+      await user.click(within(dialog).getByRole("button", { name: "Close" }));
+      expect(await screen.findByRole("button", { name: "Make your first submission" })).toBeVisible();
+    },
+  );
+
   it("shows loading state initially", () => {
     const mockHookReturn = {
       data: null,

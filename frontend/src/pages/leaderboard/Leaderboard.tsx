@@ -18,7 +18,7 @@ import RankingsList from "./components/RankingLists";
 import CodeBlock from "../../components/codeblock/CodeBlock";
 import MarkdownRenderer from "../../components/markdown-renderer/MarkdownRenderer";
 import { ErrorAlert } from "../../components/alert/ErrorAlert";
-import { useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { useParams, useSearchParams } from "react-router-dom";
 import Loading from "../../components/common/loading";
 import { ConstrainedContainer } from "../../components/app-layout/ConstrainedContainer";
 import { useAuthStore } from "../../lib/store/authStore";
@@ -28,17 +28,8 @@ import {
   useSubmissionSidebarState,
 } from "./components/SubmissionSidebarContext";
 import SubmissionCodeSidebar from "./components/SubmissionCodeSidebar";
-import CodeIcon from "@mui/icons-material/Code";
 import TerminalIcon from "@mui/icons-material/Terminal";
-import LeaderboardSubmit from "./components/LeaderboardSubmit";
-import { SubmissionMode } from "../../lib/types/mode";
-import {
-  Dialog,
-  DialogTitle,
-  DialogContent,
-  DialogActions,
-} from "@mui/material";
-import quickStartMarkdown from "../home/quick-start.md?raw";
+import FirstSubmissionDialog from "../../components/submission/FirstSubmissionDialog";
 
 const UserTrendChart = lazy(() => import("./components/UserTrendChart"));
 const DEFAULT_SIDEBAR_WIDTH = 600;
@@ -51,10 +42,10 @@ export const CardTitle = styled(Typography)(() => ({
 type TabKey = "rankings" | "reference" | "submission";
 
 // Tab accessibility props
-function a11yProps(index: number) {
+function a11yProps(tabKey: TabKey) {
   return {
-    id: `leaderboard-tab-${index}`,
-    "aria-controls": `leaderboard-tabpanel-${index}`,
+    id: `leaderboard-tab-${tabKey}`,
+    "aria-controls": `leaderboard-tabpanel-${tabKey}`,
   };
 }
 
@@ -81,7 +72,6 @@ function TabPanel(props: {
 // Inner component
 const LeaderboardContent = memo(function LeaderboardContent() {
   const { id } = useParams<{ id: string }>();
-  const navigate = useNavigate();
 
   const { data, loading, error, errorStatus, call } =
     fetcherApiCallback(fetchLeaderBoard);
@@ -101,7 +91,6 @@ const LeaderboardContent = memo(function LeaderboardContent() {
       : "rankings";
   })();
   const [tab, setTab] = useState<TabKey>(initialTabFromUrl);
-  const [refreshFlag, setRefreshFlag] = useState(false);
   const [isQuickStartOpen, setIsQuickStartOpen] = useState(false);
 
   useEffect(() => {
@@ -139,6 +128,8 @@ const LeaderboardContent = memo(function LeaderboardContent() {
   if (loading || !data) return <Loading />;
   if (!data) return null;
 
+  const expired = isExpired(data.deadline);
+
   const toDeadlineLocal = (raw: string) => {
     const verb = isExpired(raw) ? "Ended" : "Ends";
     return `${verb} ${toDateLocal(raw)}`;
@@ -147,15 +138,26 @@ const LeaderboardContent = memo(function LeaderboardContent() {
   return (
     <ConstrainedContainer>
       <Box>
-        {/* Header with title, deadline, and Submit button */}
-        <Stack direction="row" justifyContent="space-between" alignItems="center" mb={2}>
-          <Stack direction="row" alignItems="baseline" spacing={2}>
-            <h1 style={{ margin: 0 }}>{data.name}</h1>
+        {/* Header with title, deadline, and CLI guide */}
+        <Stack
+          direction={{ xs: "column", sm: "row" }}
+          justifyContent="space-between"
+          alignItems={{ xs: "flex-start", sm: "center" }}
+          gap={2}
+          mb={2}
+        >
+          <Stack
+            direction={{ xs: "column", md: "row" }}
+            alignItems={{ xs: "flex-start", md: "baseline" }}
+            gap={1}
+            sx={{ minWidth: 0, maxWidth: "100%" }}
+          >
+            <h1 style={{ margin: 0, overflowWrap: "anywhere" }}>{data.name}</h1>
             <Typography variant="body2" color="text.secondary">
               {toDeadlineLocal(data.deadline)}
             </Typography>
           </Stack>
-          <Stack direction="row" spacing={1}>
+          {!expired && (
             <Button
               variant="outlined"
               startIcon={<TerminalIcon />}
@@ -166,43 +168,19 @@ const LeaderboardContent = memo(function LeaderboardContent() {
                 py: 1,
                 fontWeight: "bold",
                 textTransform: "none",
+                flexShrink: 0,
+                maxWidth: "100%",
               }}
             >
-              Submit via CLI
+              Make your first submission
             </Button>
-            {searchParams.has("editor") && (
-              <Button
-                variant="contained"
-                size="small"
-                startIcon={<CodeIcon />}
-                onClick={() => navigate(`/leaderboard/${id}/editor`)}
-                sx={{
-                  borderRadius: 2,
-                  fontWeight: "bold",
-                  textTransform: "none",
-                }}
-              >
-                Code Editor (Beta)
-              </Button>
-            )}
-          </Stack>
+          )}
         </Stack>
 
-        {/* Quick Start Dialog */}
-        <Dialog
+        <FirstSubmissionDialog
           open={isQuickStartOpen}
           onClose={() => setIsQuickStartOpen(false)}
-          maxWidth="md"
-          fullWidth
-        >
-          <DialogTitle>Submit Your First Kernel</DialogTitle>
-          <DialogContent dividers>
-            <MarkdownRenderer content={quickStartMarkdown} />
-          </DialogContent>
-          <DialogActions>
-            <Button onClick={() => setIsQuickStartOpen(false)}>Close</Button>
-          </DialogActions>
-        </Dialog>
+        />
         <Grid marginBottom={2}>
           <Card>
             <CardContent>
@@ -240,9 +218,9 @@ const LeaderboardContent = memo(function LeaderboardContent() {
             scrollButtons
             allowScrollButtonsMobile
           >
-            <Tab label="Rankings" value="rankings" {...a11yProps(0)} />
-            <Tab label="Starter Code" value="reference" {...a11yProps(1)} />
-            <Tab label="Submission" value="submission" {...a11yProps(2)} />
+            <Tab label="Rankings" value="rankings" {...a11yProps("rankings")} />
+            <Tab label="Starter Code" value="reference" {...a11yProps("reference")} />
+            <Tab label="Submission History" value="submission" {...a11yProps("submission")} />
           </Tabs>
         </Box>
 
@@ -272,18 +250,22 @@ const LeaderboardContent = memo(function LeaderboardContent() {
                   No Submission Yet
                 </Typography>
                 <Typography variant="body1">
-                  Be the first to submit a solution for this challenge!
+                  {expired
+                    ? "This competition has ended without submissions."
+                    : "Be the first to submit a solution for this challenge!"}
                 </Typography>
-                <Button
-                  variant="outlined"
-                  onClick={() => window.open("https://github.com/gpu-mode/kernelboard-cli", "_blank")}
-                  sx={{
-                    borderRadius: 2,
-                    textTransform: "none",
-                  }}
-                >
-                  Submit via CLI
-                </Button>
+                {!expired && (
+                  <Button
+                    variant="outlined"
+                    onClick={() => setIsQuickStartOpen(true)}
+                    sx={{
+                      borderRadius: 2,
+                      textTransform: "none",
+                    }}
+                  >
+                    Make your first submission
+                  </Button>
+                )}
               </Box>
             )}
           </Box>
@@ -307,40 +289,19 @@ const LeaderboardContent = memo(function LeaderboardContent() {
           </Card>
         </TabPanel>
 
-        {/* Submission Tab */}
+        {/* Submission History Tab */}
         <TabPanel value={tab} tabKey="submission">
           {!isAuthed ? (
-            <div> please login to submit</div>
+            <Typography>Log in to view your submission history.</Typography>
           ) : (
             <Card sx={{ mb: 2 }}>
               <CardContent>
-                {/* Header Row */}
-                <Stack
-                  direction="row"
-                  alignItems="center"
-                  justifyContent="space-between"
-                  mb={2}
-                >
-                  <CardTitle fontWeight="bold">Submission History</CardTitle>
-                  {!isExpired(data.deadline) && (
-                    <LeaderboardSubmit
-                      leaderboardId={id!}
-                      leaderboardName={data.name}
-                      gpuTypes={data.gpu_types}
-                      modes={[SubmissionMode.LEADERBOARD, SubmissionMode.BENCHMARK, SubmissionMode.TEST]}
-                      onSubmit={() => setRefreshFlag((f) => !f)}
-                    />
-                  )}
-                </Stack>
+                <CardTitle fontWeight="bold" sx={{ mb: 2 }}>Submission History</CardTitle>
                 {/* Deadline Passed Message */}
-                {isExpired(data.deadline) && (
+                {expired && (
                   <Box mb={2} data-testid="deadline-passed-text">
                     <Typography variant="body1" color="text.secondary">
-                      The submission deadline has passed. You can no longer
-                      submit.
-                    </Typography>
-                    <Typography variant="body2" color="text.secondary">
-                      But don't worry — we have more leaderboards!
+                      The submission deadline has passed. Your submission history is still available.
                     </Typography>
                   </Box>
                 )}
@@ -349,7 +310,6 @@ const LeaderboardContent = memo(function LeaderboardContent() {
                   leaderboardId={id!}
                   leaderboardName={data.name}
                   userId={userId!}
-                  refreshFlag={refreshFlag}
                 />
               </CardContent>
             </Card>

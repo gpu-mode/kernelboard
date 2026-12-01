@@ -1,7 +1,7 @@
 import "./App.css";
 
 // client/src/App.tsx
-import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
+import { BrowserRouter, Routes, Route, Navigate, useParams, useSearchParams } from "react-router-dom";
 import AppLayout from "./components/app-layout/AppLayout";
 import { CssBaseline, ThemeProvider } from "@mui/material";
 import { createAppTheme } from "./components/common/styles/theme";
@@ -13,9 +13,6 @@ import { useThemeStore } from "./lib/store/themeStore";
 import { lazy, Suspense, useEffect, useMemo } from "react";
 
 const Leaderboard = lazy(() => import("./pages/leaderboard/Leaderboard"));
-const LeaderboardEditor = lazy(
-  () => import("./pages/leaderboard/LeaderboardEditor"),
-);
 const News = lazy(() => import("./pages/news/News"));
 const WorkingGroups = lazy(
   () => import("./pages/working-groups/WorkingGroups"),
@@ -24,6 +21,15 @@ const Lectures = lazy(() => import("./pages/lectures/Lectures"));
 const Live = lazy(() => import("./pages/live/Live"));
 const Login = lazy(() => import("./pages/login/login"));
 const Privacy = lazy(() => import("./pages/privacy/Privacy"));
+
+export function LeaderboardEditorRedirect() {
+  const { id } = useParams<{ id: string }>();
+  const [searchParams] = useSearchParams();
+  const next = new URLSearchParams(searchParams);
+  next.set("tab", "reference");
+  next.delete("editor");
+  return <Navigate to={`/leaderboard/${id}?${next.toString()}`} replace />;
+}
 
 const errorRoutes = [
   {
@@ -80,7 +86,7 @@ function App() {
               <Route path="/leaderboard/:id" element={<Leaderboard />} />
               <Route
                 path="/leaderboard/:id/editor"
-                element={<LeaderboardEditor />}
+                element={<LeaderboardEditorRedirect />}
               />
               <Route path="/news" element={<News />} />
               <Route path="/news/:slug" element={<News />} />
