@@ -17,7 +17,7 @@ logger = logging.getLogger(__name__)
 leaderboard_summaries_bp = Blueprint("leaderboard_summaries_bp", __name__, url_prefix="/leaderboard-summaries")
 
 # Redis cache key prefix for ended leaderboard top_users
-CACHE_KEY_PREFIX = "lb_top_users:v3:"
+CACHE_KEY_PREFIX = "lb_top_users:v4:"
 
 # Leave room for connection setup, metadata, and response serialization before
 # Gunicorn's 30-second worker deadline. A cold cache must still serve the page.
@@ -75,6 +75,23 @@ def _delete_cached_top_users(redis_conn, leaderboard_ids: list[int]):
         redis_conn.delete(*keys)
     except Exception:
         logger.warning("Redis cache delete failed", exc_info=True)
+
+
+def _refresh_top_user_names(cur, *groups: dict[int, list | None]):
+    """Keep cached historical rankings current after CLI display-name changes."""
+    users = [user for group in groups for rows in group.values() for user in (rows or [])]
+    identities = {str(user["user_id"]) for user in users if user.get("user_id") is not None}
+    if not identities:
+        return
+    cur.execute(
+        "SELECT id, user_name FROM leaderboard.user_info WHERE id IN %s",
+        (tuple(identities),),
+    )
+    names = {str(identity): name for identity, name in cur.fetchall()}
+    for user in users:
+        identity = str(user.get("user_id"))
+        if identity in names:
+            user["user_name"] = names[identity]
 
 
 # =============================================================================
@@ -219,6 +236,7 @@ def _get_leaderboards_cached(total_start: float, force_refresh: bool = False, us
         # 6. Get metadata for all leaderboards
         cur.execute(_get_leaderboard_metadata_query())
         metadata = {row[0]: row[1] for row in cur.fetchall()}
+        _refresh_top_user_names(cur, cached_top_users, computed_results)
 
     # 7. Build final response
     leaderboards = []
@@ -413,6 +431,7 @@ def _get_query_for_ids():
             SELECT
                 leaderboard_id,
                 runner,
+                user_id,
                 user_name,
                 score,
                 RANK() OVER (
@@ -428,6 +447,7 @@ def _get_query_for_ids():
                     jsonb_build_object(
                         'rank', user_rank,
                         'score', score,
+                        'user_id', user_id::text,
                         'user_name', user_name
                     )
                     ORDER BY user_rank
@@ -537,6 +557,7 @@ def _get_query():
             SELECT
                 leaderboard_id,
                 runner,
+                user_id,
                 user_name,
                 score,
                 RANK() OVER (
@@ -554,6 +575,7 @@ def _get_query():
                     jsonb_build_object(
                         'rank', user_rank,
                         'score', score,
+                        'user_id', user_id::text,
                         'user_name', user_name
                     )
                     ORDER BY user_rank

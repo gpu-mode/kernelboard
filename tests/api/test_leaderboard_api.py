@@ -1,6 +1,41 @@
 from kernelboard.lib.db import get_db_connection
 
 
+def test_cli_name_change_updates_rankings_and_historical_chart_points(client, app):
+    def points(response):
+        assert response.status_code == 200
+        return [
+            point for gpu in response.json["data"]["time_series"].values()
+            for series in gpu.values() for point in series
+        ]
+
+    fastest_before = points(client.get("/api/leaderboard/339/fastest_trend"))
+    assert fastest_before
+    user_id = fastest_before[0]["user_id"]
+    trend_before = points(client.get("/api/leaderboard/339/user_trend", query_string={"user_id": user_id}))
+    assert trend_before
+    renamed = "New <kernel> & name"
+
+    with app.app_context():
+        conn = get_db_connection()
+        with conn.cursor() as cur:
+            cur.execute("UPDATE leaderboard.user_info SET user_name = %s WHERE id = %s", (renamed, user_id))
+        conn.commit()
+
+    trend_after = points(client.get("/api/leaderboard/339/user_trend", query_string={"user_id": user_id}))
+    assert trend_after == [{**point, "user_name": renamed} for point in trend_before]
+    fastest_after = points(client.get("/api/leaderboard/339/fastest_trend"))
+    assert fastest_after == [
+        {**point, "user_name": renamed} if point["user_id"] == user_id else point for point in fastest_before
+    ]
+    rankings = client.get("/api/leaderboard/339").json["data"]["rankings"]
+    ranked_user = [row for rows in rankings.values() for row in rows if row["user_id"] == user_id]
+    assert ranked_user
+    assert all(row["user_name"] == renamed for row in ranked_user)
+    search = client.get("/api/leaderboard/339/users", query_string={"q": renamed})
+    assert {"user_id": user_id, "username": renamed} in search.json["data"]["users"]
+
+
 def test_leaderboard(client):
     response = client.get("/api/leaderboard/339")
     assert response.status_code == 200
