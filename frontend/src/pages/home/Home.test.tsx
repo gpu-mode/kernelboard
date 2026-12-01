@@ -422,12 +422,16 @@ describe("Home", () => {
     expect(screen.getByText("expired-private-competition")).toBeInTheDocument();
   });
 
-  it("does not classify every v2 leaderboard as a beginner problem", () => {
+  it.each(["v2", "v3"])("groups PMPP %s beginners and keeps expired v2 boards readable", (version) => {
+    vi.mocked(dateUtils.isExpired).mockImplementation((deadline: string | Date) =>
+      deadline === "2024-01-01T00:00:00Z",
+    );
+
     const mockData = {
       leaderboards: [
         {
           id: 1,
-          name: "grayscale_v2",
+          name: `grayscale_${version}`,
           deadline: "2027-12-31T23:59:59Z",
           gpu_types: ["T4"],
           priority_gpu_type: "T4",
@@ -435,10 +439,19 @@ describe("Home", () => {
         },
         {
           id: 2,
-          name: "qr_v2",
+          name: `qr_${version}`,
           deadline: "2027-12-31T23:59:59Z",
           gpu_types: ["B200"],
           priority_gpu_type: "B200",
+          top_users: null,
+        },
+        {
+          id: 539,
+          name: "histogram_v2",
+          visibility: "public",
+          deadline: "2024-01-01T00:00:00Z",
+          gpu_types: ["A100"],
+          priority_gpu_type: "A100",
           top_users: null,
         },
       ],
@@ -462,8 +475,10 @@ describe("Home", () => {
 
     const activeHeading = screen.getByText("Active Competitions");
     const gettingStartedHeading = screen.getByText("Getting Started");
-    const qrTile = screen.getByText("qr_v2");
-    const grayscaleTile = screen.getByText("grayscale_v2");
+    const qrTile = screen.getByText(`qr_${version}`);
+    const grayscaleTile = screen.getByText(`grayscale_${version}`);
+    const closedHeading = screen.getByText("Closed Competitions");
+    const archivedTile = screen.getByRole("link", { name: /histogram_v2/ });
 
     expect(
       Boolean(
@@ -483,6 +498,21 @@ describe("Home", () => {
           Node.DOCUMENT_POSITION_FOLLOWING,
       ),
     ).toBe(true);
+    expect(
+      Boolean(
+        grayscaleTile.compareDocumentPosition(closedHeading) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ),
+    ).toBe(true);
+    expect(
+      Boolean(
+        closedHeading.compareDocumentPosition(archivedTile) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ),
+    ).toBe(true);
+    expect(archivedTile).toHaveAttribute("href", "/leaderboard/539");
+    expect(archivedTile).toHaveTextContent("Ended");
+    expect(screen.queryByText("Private Competitions")).not.toBeInTheDocument();
   });
 
   describe("LeaderboardTile functionality", () => {
