@@ -15,7 +15,7 @@ import CodeIcon from "@mui/icons-material/Code";
 import Grid from "@mui/material/Grid";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { fetchLeaderboardSummaries } from "../../api/api";
+import { fetchLeaderboardSummaries, type LeaderboardSummary, type LeaderboardSummariesResponse } from "../../api/api";
 import { fetcherApiCallback } from "../../lib/hooks/useApi";
 import { ErrorAlert } from "../../components/alert/ErrorAlert";
 import LeaderboardTile from "./components/LeaderboardTile";
@@ -25,29 +25,9 @@ import quickStartMarkdown from "./quick-start.md?raw";
 import { isExpired, getTimeLeft, shouldHideTimeRemaining } from "../../lib/date/utils";
 import { ColoredSquare } from "../../components/common/ColoredSquare";
 import ArrowOutwardIcon from "@mui/icons-material/ArrowOutward";
+import CompletedCompetitions from "./components/CompletedCompetitions";
 
 const MarkdownRenderer = lazy(() => import("../../components/markdown-renderer/MarkdownRenderer"));
-
-interface TopUser {
-  rank: number;
-  score: number;
-  user_name: string;
-}
-
-interface LeaderboardData {
-  id: number;
-  name: string;
-  visibility?: string;
-  deadline: string;
-  gpu_types: string[];
-  priority_gpu_type: string;
-  top_users: TopUser[] | null;
-}
-
-interface LeaderboardSummaries {
-  leaderboards: LeaderboardData[];
-  now: string;
-}
 
 const BEGINNER_PROBLEM_NAMES = new Set([
   "conv2d_v2",
@@ -83,7 +63,7 @@ export default function Home() {
 
   const { data, loading, hasLoaded, error, errorStatus, call } =
     fetcherApiCallback<
-      LeaderboardSummaries,
+      LeaderboardSummariesResponse,
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       any[]
     >(fetchLeaderboardSummaries, undefined, {
@@ -103,7 +83,7 @@ export default function Home() {
   const activeLeaderboards = leaderboards.filter(
     (lb) => !isExpired(lb.deadline, now)
   );
-  const isPrivateCompetition = (lb: LeaderboardData) =>
+  const isPrivateCompetition = (lb: LeaderboardSummary) =>
     lb.visibility === "closed";
 
   const activeCompetitions = leaderboards.filter(
@@ -133,6 +113,20 @@ export default function Home() {
   const getLeaderboardTimeRemaining = (deadline: string) => {
     return shouldHideTimeRemaining(deadline, now) ? undefined : getTimeLeft(deadline, now);
   };
+
+  if (searchParams.has("competition")) {
+    return (
+      <ConstrainedContainer>
+        {error ? (
+          <ErrorAlert status={errorStatus} message={error} />
+        ) : loading ? (
+          <Loading />
+        ) : hasLoaded ? (
+          <CompletedCompetitions leaderboards={closedCompetitions} now={now} />
+        ) : null}
+      </ConstrainedContainer>
+    );
+  }
 
   return (
     <ConstrainedContainer>
@@ -342,20 +336,9 @@ export default function Home() {
               </Box>
             )}
 
-            {/* Closed Competitions */}
+            {/* Completed Competitions */}
             {closedCompetitions.length > 0 && (
-              <Box>
-                <Typography variant="h5" component="h2" sx={{ mb: 2, color: "text.secondary" }}>
-                  Closed Competitions
-                </Typography>
-                <Grid container spacing={3}>
-                  {closedCompetitions.map((leaderboard) => (
-                    <Grid size={{ xs: 12, sm: 6, md: 4, lg: 4 }} key={leaderboard.id}>
-                      <LeaderboardTile leaderboard={leaderboard} expired now={now} />
-                    </Grid>
-                  ))}
-                </Grid>
-              </Box>
+              <CompletedCompetitions leaderboards={closedCompetitions} now={now} />
             )}
           </Box>
         ) : (
