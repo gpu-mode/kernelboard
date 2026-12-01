@@ -1,5 +1,6 @@
-import { render, screen } from "@testing-library/react";
-import { BrowserRouter } from "react-router-dom";
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter, useLocation, useNavigate } from "react-router-dom";
 import { ThemeProvider } from "@mui/material";
 import { appTheme } from "../../components/common/styles/theme";
 import Home from "./Home";
@@ -37,10 +38,35 @@ vi.mock("../../components/common/medal", () => ({
 
 const mockCall = vi.fn();
 
-const renderWithProviders = (component: React.ReactElement) => {
+function RouterState({ historyControls }: { historyControls: boolean }) {
+  const location = useLocation();
+  const navigate = useNavigate();
+  return (
+    <>
+      <output data-testid="current-location">
+        {location.pathname}{location.search}
+      </output>
+      {historyControls && (
+        <>
+          <button onClick={() => navigate(-1)}>Test browser back</button>
+          <button onClick={() => navigate(1)}>Test browser forward</button>
+        </>
+      )}
+    </>
+  );
+}
+
+const renderWithProviders = (
+  component: React.ReactElement,
+  route = "/home",
+  historyControls = false,
+) => {
   return render(
     <ThemeProvider theme={appTheme}>
-      <BrowserRouter>{component}</BrowserRouter>
+      <MemoryRouter initialEntries={[route]}>
+        {component}
+        <RouterState historyControls={historyControls} />
+      </MemoryRouter>
     </ThemeProvider>,
   );
 };
@@ -48,6 +74,11 @@ const renderWithProviders = (component: React.ReactElement) => {
 describe("Home", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(dateUtils.isExpired).mockReset().mockReturnValue(false);
+    vi.mocked(dateUtils.getTimeLeft)
+      .mockReset()
+      .mockReturnValue("2 days 5 hours remaining");
+    vi.mocked(dateUtils.shouldHideTimeRemaining).mockReset().mockReturnValue(false);
   });
 
   it("shows loading state initially", () => {
@@ -312,7 +343,7 @@ describe("Home", () => {
     expect(screen.getByText("L4")).toBeInTheDocument();
   });
 
-  it("shows active private competitions in their own section before closed competitions", () => {
+  it("shows active private competitions in their own section before completed competitions", () => {
     vi.mocked(dateUtils.isExpired).mockImplementation((deadline: string | Date) => {
       if (deadline instanceof Date) return deadline.getTime() < Date.now();
       return deadline === "2024-01-01T00:00:00Z";
@@ -368,11 +399,11 @@ describe("Home", () => {
 
     expect(screen.getByText("Active Competitions")).toBeInTheDocument();
     expect(screen.getByText("Private Competitions")).toBeInTheDocument();
-    expect(screen.getByText("Closed Competitions")).toBeInTheDocument();
+    expect(screen.getByText("Completed Competitions")).toBeInTheDocument();
     expect(screen.getByText("private-competition")).toBeInTheDocument();
 
     const privateHeading = screen.getByText("Private Competitions");
-    const closedHeading = screen.getByText("Closed Competitions");
+    const closedHeading = screen.getByText("Completed Competitions");
     expect(
       Boolean(
         privateHeading.compareDocumentPosition(closedHeading) &
@@ -381,7 +412,8 @@ describe("Home", () => {
     ).toBe(true);
   });
 
-  it("keeps expired private competitions in the closed competitions section", () => {
+  it("keeps expired private competitions reachable through completed groups", async () => {
+    const user = userEvent.setup();
     vi.mocked(dateUtils.isExpired).mockImplementation((deadline: string | Date) => {
       if (deadline instanceof Date) return deadline.getTime() < Date.now();
       return deadline === "2024-01-01T00:00:00Z";
@@ -418,11 +450,16 @@ describe("Home", () => {
     renderWithProviders(<Home />);
 
     expect(screen.queryByText("Private Competitions")).not.toBeInTheDocument();
-    expect(screen.getByText("Closed Competitions")).toBeInTheDocument();
-    expect(screen.getByText("expired-private-competition")).toBeInTheDocument();
+    expect(screen.getByText("Completed Competitions")).toBeInTheDocument();
+    const groupLink = screen.getByRole("link");
+    expect(groupLink.getAttribute("href")).toContain("competition=");
+    await user.click(groupLink);
+    expect(screen.getByRole("link", { name: /expired-private-competition/ }))
+      .toHaveAttribute("href", "/leaderboard/1");
   });
 
-  it.each(["v2", "v3"])("groups PMPP %s beginners and keeps expired v2 boards readable", (version) => {
+  it.each(["v2", "v3"])("groups PMPP %s beginners and keeps expired v2 boards readable", async (version) => {
+    const user = userEvent.setup();
     vi.mocked(dateUtils.isExpired).mockImplementation((deadline: string | Date) =>
       deadline === "2024-01-01T00:00:00Z",
     );
@@ -477,8 +514,8 @@ describe("Home", () => {
     const gettingStartedHeading = screen.getByText("Getting Started");
     const qrTile = screen.getByText(`qr_${version}`);
     const grayscaleTile = screen.getByText(`grayscale_${version}`);
-    const closedHeading = screen.getByText("Closed Competitions");
-    const archivedTile = screen.getByRole("link", { name: /histogram_v2/ });
+    const closedHeading = screen.getByText("Completed Competitions");
+    const archiveGroup = screen.getByRole("link", { name: /PMPP.*v2/i });
 
     expect(
       Boolean(
@@ -506,13 +543,252 @@ describe("Home", () => {
     ).toBe(true);
     expect(
       Boolean(
-        closedHeading.compareDocumentPosition(archivedTile) &
+        closedHeading.compareDocumentPosition(archiveGroup) &
           Node.DOCUMENT_POSITION_FOLLOWING,
       ),
     ).toBe(true);
+    expect(archiveGroup.getAttribute("href")).toContain("competition=pmpp-v2");
+    expect(screen.queryByRole("link", { name: /^histogram_v2/ })).not.toBeInTheDocument();
+    expect(screen.queryByText("Private Competitions")).not.toBeInTheDocument();
+    await user.click(archiveGroup);
+    const archivedTile = screen.getByRole("link", { name: /histogram_v2/ });
     expect(archivedTile).toHaveAttribute("href", "/leaderboard/539");
     expect(archivedTile).toHaveTextContent("Ended");
-    expect(screen.queryByText("Private Competitions")).not.toBeInTheDocument();
+  });
+
+  describe("completed competition groups", () => {
+    const endedDeadline = "2024-01-01T00:00:00Z";
+    const activeDeadline = "2100-12-31T23:59:59Z";
+    const board = (
+      id: number,
+      name: string,
+      overrides: Partial<{
+        deadline: string;
+        visibility: string;
+        gpu_types: string[];
+        priority_gpu_type: string;
+        top_users: { rank: number; score: number; user_name: string }[] | null;
+      }> = {},
+    ) => ({
+      id,
+      name,
+      deadline: endedDeadline,
+      visibility: "public",
+      gpu_types: ["B200"],
+      priority_gpu_type: "B200",
+      top_users: null,
+      ...overrides,
+    });
+
+    const showBoards = (leaderboards: ReturnType<typeof board>[]) => {
+      vi.mocked(dateUtils.isExpired).mockImplementation(
+        (deadline) => deadline === endedDeadline,
+      );
+      vi.mocked(apiHook.fetcherApiCallback).mockReturnValue({
+        data: { leaderboards, now: "2025-01-01T00:00:00Z" },
+        loading: false,
+        hasLoaded: true,
+        error: null,
+        errorStatus: null,
+        call: mockCall,
+      });
+    };
+
+    const currentUrl = () => new URL(
+      screen.getByTestId("current-location").textContent || "",
+      "https://www.gpumode.com",
+    );
+
+    it("buckets completed boards by competition instead of showing individual cards", () => {
+      showBoards([
+        board(539, "histogram_v2"),
+        board(542, "sort_v2"),
+        board(603, "vectoradd_v3"),
+      ]);
+      renderWithProviders(<Home />);
+
+      expect(screen.getByRole("heading", { name: "Completed Competitions" }))
+        .toBeInTheDocument();
+      const v2 = screen.getByRole("link", { name: /PMPP.*v2/i });
+      const v3 = screen.getByRole("link", { name: /PMPP.*v3/i });
+      expect(v2).toHaveTextContent(/2 leaderboards/i);
+      expect(v3).toHaveTextContent(/1 leaderboard/i);
+      expect(v2.getAttribute("href")).toContain("competition=pmpp-v2");
+      expect(v3.getAttribute("href")).toContain("competition=pmpp-v3");
+      expect(screen.getAllByRole("link")).toHaveLength(2);
+      expect(screen.queryByRole("link", { name: /^histogram_v2/ })).not.toBeInTheDocument();
+    });
+
+    it("opens usual cards and supports browser history and explicit back while preserving query flags", async () => {
+      const user = userEvent.setup();
+      showBoards([
+        board(539, "histogram_v2", {
+          gpu_types: ["A100", "B200"],
+          top_users: [{ rank: 1, score: 0.001, user_name: "archive winner" }],
+        }),
+        board(542, "sort_v2"),
+        board(603, "vectoradd_v3"),
+      ]);
+      renderWithProviders(<Home />, "/home?use_beta&force_refresh", true);
+
+      const group = screen.getByRole("link", { name: /PMPP.*v2/i });
+      const target = new URL(group.getAttribute("href")!, "https://www.gpumode.com");
+      expect(target.searchParams.get("competition")).toBe("pmpp-v2");
+      expect(target.searchParams.has("use_beta")).toBe(true);
+      expect(target.searchParams.has("force_refresh")).toBe(true);
+      await user.click(group);
+
+      expect(currentUrl().searchParams.get("competition")).toBe("pmpp-v2");
+      expect(screen.getByRole("heading", { name: "PMPP v2 Practice Problems" }))
+        .toBeInTheDocument();
+      expect(screen.getByText(/2 leaderboards/i)).toBeInTheDocument();
+      const histogram = screen.getByRole("link", { name: /histogram_v2/ });
+      expect(histogram).toHaveAttribute("href", "/leaderboard/539");
+      expect(histogram).toHaveTextContent("Ended");
+      expect(within(histogram).getByText("A100, B200")).toBeInTheDocument();
+      expect(within(histogram).getByText("archive winner")).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: /sort_v2/ })).toHaveAttribute("href", "/leaderboard/542");
+      expect(screen.queryByRole("link", { name: /vectoradd_v3/ })).not.toBeInTheDocument();
+
+      await user.click(screen.getByRole("button", { name: "Test browser back" }));
+      expect(currentUrl().searchParams.has("competition")).toBe(false);
+      expect(screen.getByRole("heading", { name: "Completed Competitions" })).toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "Test browser forward" }));
+      expect(screen.getByRole("link", { name: /histogram_v2/ })).toBeInTheDocument();
+
+      const back = screen.getByRole("link", { name: "All completed competitions" });
+      const backUrl = new URL(back.getAttribute("href")!, "https://www.gpumode.com");
+      expect(backUrl.pathname).toBe("/home");
+      expect(backUrl.searchParams.has("competition")).toBe(false);
+      expect(backUrl.searchParams.has("use_beta")).toBe(true);
+      expect(backUrl.searchParams.has("force_refresh")).toBe(true);
+      expect(backUrl.hash).toBe("#completed-competitions");
+      await user.click(back);
+      expect(screen.getByRole("heading", { name: "Completed Competitions" })).toBeInTheDocument();
+    });
+
+    it("opens a bookmarked competition with every card even when a search term is retained", async () => {
+      const user = userEvent.setup();
+      showBoards([board(539, "histogram_v2"), board(542, "sort_v2"), board(603, "vectoradd_v3")]);
+      renderWithProviders(<Home />, "/home?competition=pmpp-v2&archive_search=sort_v2&use_beta");
+
+      expect(screen.getByRole("heading", { name: "PMPP v2 Practice Problems" })).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: /histogram_v2/ })).toHaveAttribute("href", "/leaderboard/539");
+      expect(screen.getByRole("link", { name: /sort_v2/ })).toHaveAttribute("href", "/leaderboard/542");
+      await user.click(screen.getByRole("link", { name: "All completed competitions" }));
+      expect(currentUrl().searchParams.get("archive_search")).toBe("sort_v2");
+      expect(currentUrl().searchParams.has("use_beta")).toBe(true);
+      expect(screen.getByRole("textbox", { name: "Search completed competitions" })).toHaveValue("sort_v2");
+      expect(screen.queryByRole("link", { name: /PMPP.*v3/i })).not.toBeInTheDocument();
+    });
+
+    it("searches competition titles and problem names, preserves search links, and shows empty results", async () => {
+      const user = userEvent.setup();
+      showBoards([board(539, "histogram_v2"), board(542, "sort_v2"), board(603, "vectoradd_v3")]);
+      renderWithProviders(<Home />, "/home?use_beta");
+      const search = screen.getByRole("textbox", { name: "Search completed competitions" });
+
+      await user.type(search, "PMPP v2");
+      expect(screen.getByRole("link", { name: /PMPP.*v2/i })).toBeInTheDocument();
+      expect(screen.queryByRole("link", { name: /PMPP.*v3/i })).not.toBeInTheDocument();
+      expect(currentUrl().searchParams.get("archive_search")).toBe("PMPP v2");
+      expect(currentUrl().searchParams.has("use_beta")).toBe(true);
+
+      await user.clear(search);
+      await user.type(search, "SORT_V2");
+      const group = screen.getByRole("link", { name: /PMPP.*v2/i });
+      expect(group).toHaveTextContent(/2 leaderboards/i);
+      expect(screen.queryByRole("link", { name: /PMPP.*v3/i })).not.toBeInTheDocument();
+      expect(new URL(group.getAttribute("href")!, "https://www.gpumode.com").searchParams.get("archive_search"))
+        .toBe("SORT_V2");
+
+      await user.clear(search);
+      await user.type(search, "no-such-competition");
+      expect(screen.getByText("No completed competitions match your search.")).toBeInTheDocument();
+      expect(screen.queryByRole("link", { name: /PMPP/i })).not.toBeInTheDocument();
+      await user.clear(search);
+      expect(screen.getByRole("link", { name: /PMPP.*v2/i })).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: /PMPP.*v3/i })).toBeInTheDocument();
+    });
+
+    it("counts only ended members while active beginners and private boards keep their sections", async () => {
+      const user = userEvent.setup();
+      showBoards([
+        board(539, "histogram_v2"),
+        board(538, "grayscale_v2", { deadline: activeDeadline }),
+        board(603, "vectoradd_v3", { deadline: activeDeadline }),
+        board(700, "active-public", { deadline: activeDeadline }),
+        board(701, "active-private", { deadline: activeDeadline, visibility: "closed" }),
+      ]);
+      renderWithProviders(<Home />);
+
+      for (const heading of ["Active Competitions", "Getting Started", "Private Competitions", "Completed Competitions"]) {
+        expect(screen.getByRole("heading", { name: heading })).toBeInTheDocument();
+      }
+      expect(screen.getByRole("link", { name: /grayscale_v2/ })).toHaveAttribute("href", "/leaderboard/538");
+      expect(screen.getByRole("link", { name: /vectoradd_v3/ })).toHaveAttribute("href", "/leaderboard/603");
+      const group = screen.getByRole("link", { name: /PMPP.*v2/i });
+      expect(group).toHaveTextContent(/1 leaderboard/i);
+      expect(screen.queryByRole("link", { name: /PMPP.*v3/i })).not.toBeInTheDocument();
+      await user.click(group);
+      expect(screen.getByRole("link", { name: /histogram_v2/ })).toBeInTheDocument();
+      expect(screen.queryByRole("link", { name: /grayscale_v2/ })).not.toBeInTheDocument();
+      expect(screen.queryByRole("link", { name: /vectoradd_v3/ })).not.toBeInTheDocument();
+      expect(screen.queryByRole("heading", { name: "Active Competitions" })).not.toBeInTheDocument();
+    });
+
+    it("keeps an unmapped completed board reachable through a fallback group", async () => {
+      const user = userEvent.setup();
+      showBoards([board(789, "unmapped-lab-challenge")]);
+      renderWithProviders(<Home />);
+
+      const fallback = screen.getByRole("link");
+      expect(fallback).toHaveTextContent(/1 leaderboard/i);
+      expect(fallback.getAttribute("href")).toContain("competition=");
+      await user.click(fallback);
+      expect(screen.getByRole("link", { name: /unmapped-lab-challenge/ }))
+        .toHaveAttribute("href", "/leaderboard/789");
+    });
+
+    it("shows a return path for an unknown competition instead of unrelated boards", async () => {
+      const user = userEvent.setup();
+      showBoards([board(539, "histogram_v2")]);
+      renderWithProviders(<Home />, "/home?competition=unknown&use_beta");
+
+      expect(screen.getByRole("heading", { name: "Competition not found" })).toBeInTheDocument();
+      expect(screen.queryByRole("link", { name: /histogram_v2/ })).not.toBeInTheDocument();
+      await user.click(screen.getByRole("link", { name: "All completed competitions" }));
+      expect(currentUrl().searchParams.has("competition")).toBe(false);
+      expect(currentUrl().searchParams.has("use_beta")).toBe(true);
+      expect(screen.getByRole("link", { name: /PMPP.*v2/i })).toBeInTheDocument();
+    });
+
+    it.each(["loading", "error"])("does not report unknown competition while summaries are %s", (state) => {
+      vi.mocked(apiHook.fetcherApiCallback).mockReturnValue({
+        data: null,
+        loading: state === "loading",
+        hasLoaded: state !== "loading",
+        error: state === "error" ? "Archive unavailable" : null,
+        errorStatus: state === "error" ? 503 : null,
+        call: mockCall,
+      });
+      renderWithProviders(<Home />, "/home?competition=unknown");
+
+      expect(screen.queryByText("Competition not found")).not.toBeInTheDocument();
+      if (state === "loading") {
+        expect(screen.getByRole("progressbar")).toBeInTheDocument();
+      } else {
+        expect(screen.getByText("Archive unavailable")).toBeInTheDocument();
+      }
+    });
+
+    it("omits completed groups when every leaderboard is still active", () => {
+      showBoards([board(603, "vectoradd_v3", { deadline: activeDeadline })]);
+      renderWithProviders(<Home />);
+      expect(screen.getByRole("heading", { name: "Getting Started" })).toBeInTheDocument();
+      expect(screen.queryByRole("heading", { name: "Completed Competitions" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("textbox", { name: "Search completed competitions" })).not.toBeInTheDocument();
+    });
   });
 
   describe("LeaderboardTile functionality", () => {
