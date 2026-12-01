@@ -1,33 +1,22 @@
 import {
   Box,
   Button,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogTitle,
   Typography,
-  List,
-  ListItemButton,
-  ListItemText,
-  Chip,
 } from "@mui/material";
-import CodeIcon from "@mui/icons-material/Code";
+import TerminalIcon from "@mui/icons-material/Terminal";
 import Grid from "@mui/material/Grid";
-import { lazy, Suspense, useEffect, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { fetchLeaderboardSummaries, type LeaderboardSummary, type LeaderboardSummariesResponse } from "../../api/api";
 import { fetcherApiCallback } from "../../lib/hooks/useApi";
 import { ErrorAlert } from "../../components/alert/ErrorAlert";
 import LeaderboardTile from "./components/LeaderboardTile";
 import Loading from "../../components/common/loading";
 import { ConstrainedContainer } from "../../components/app-layout/ConstrainedContainer";
-import quickStartMarkdown from "./quick-start.md?raw";
-import { isExpired, getTimeLeft, shouldHideTimeRemaining } from "../../lib/date/utils";
-import { ColoredSquare } from "../../components/common/ColoredSquare";
+import FirstSubmissionDialog from "../../components/submission/FirstSubmissionDialog";
+import { isExpired } from "../../lib/date/utils";
 import ArrowOutwardIcon from "@mui/icons-material/ArrowOutward";
 import CompletedCompetitions from "./components/CompletedCompetitions";
-
-const MarkdownRenderer = lazy(() => import("../../components/markdown-renderer/MarkdownRenderer"));
 
 const BEGINNER_PROBLEM_NAMES = new Set([
   "conv2d_v2",
@@ -54,9 +43,7 @@ function isBeginnerProblem(name: string): boolean {
 
 export default function Home() {
   const [searchParams] = useSearchParams();
-  const navigate = useNavigate();
   const [isQuickStartOpen, setIsQuickStartOpen] = useState(false);
-  const [isLeaderboardSelectOpen, setIsLeaderboardSelectOpen] = useState(false);
   const [now, setNow] = useState(() => new Date());
   const useBeta = searchParams.has("use_beta");
   const forceRefresh = searchParams.has("force_refresh");
@@ -80,9 +67,6 @@ export default function Home() {
   }, []);
 
   const leaderboards = data?.leaderboards || [];
-  const activeLeaderboards = leaderboards.filter(
-    (lb) => !isExpired(lb.deadline, now)
-  );
   const isPrivateCompetition = (lb: LeaderboardSummary) =>
     lb.visibility === "closed";
 
@@ -105,15 +89,6 @@ export default function Home() {
     isExpired(lb.deadline, now)
   );
 
-  const handleLeaderboardSelect = (id: number) => {
-    setIsLeaderboardSelectOpen(false);
-    navigate(`/leaderboard/${id}/editor`);
-  };
-
-  const getLeaderboardTimeRemaining = (deadline: string) => {
-    return shouldHideTimeRemaining(deadline, now) ? undefined : getTimeLeft(deadline, now);
-  };
-
   if (searchParams.has("competition")) {
     return (
       <ConstrainedContainer>
@@ -134,89 +109,10 @@ export default function Home() {
         <Typography variant="h1" component="h1" sx={{ mb: 3 }}>
           Leaderboards
         </Typography>
-        {/* Leaderboard Selection Dialog */}
-        <Dialog
-          open={isLeaderboardSelectOpen}
-          onClose={() => setIsLeaderboardSelectOpen(false)}
-          maxWidth="sm"
-          fullWidth
-          sx={{
-            "& .MuiDialog-paper": {
-              maxHeight: { xs: "80vh", sm: "70vh" },
-            },
-          }}
-        >
-          <DialogTitle>Select an active leaderboard</DialogTitle>
-          <DialogContent dividers sx={{ p: 0 }}>
-            {activeLeaderboards.length > 0 ? (
-              <List sx={{ width: "100%", py: 0 }}>
-                {activeLeaderboards.map((lb) => (
-                  <ListItemButton
-                    key={lb.id}
-                    onClick={() => handleLeaderboardSelect(lb.id)}
-                    sx={{
-                      py: 1,
-                      px: { xs: 1.5, sm: 2 },
-                      borderBottom: "1px solid",
-                      borderColor: "divider",
-                      "&:last-child": { borderBottom: "none" },
-                    }}
-                  >
-                    <ListItemText
-                      primary={
-                        <Box sx={{ display: "flex", alignItems: "center" }}>
-                          <ColoredSquare name={lb.name} />
-                          {lb.name}
-                        </Box>
-                      }
-                      secondary={getLeaderboardTimeRemaining(lb.deadline)}
-                      slotProps={{
-                        primary: {
-                          fontWeight: 500,
-                          fontSize: { xs: "0.9rem", sm: "0.95rem" },
-                          component: "div",
-                        },
-                        secondary: {
-                          fontSize: "0.8rem",
-                        },
-                      }}
-                    />
-                  </ListItemButton>
-                ))}
-              </List>
-            ) : (
-              <Box sx={{ p: 3, textAlign: "center" }}>
-                <Typography color="text.secondary">
-                  No active leaderboards available.
-                </Typography>
-              </Box>
-            )}
-          </DialogContent>
-          <DialogActions>
-            <Button onClick={() => setIsLeaderboardSelectOpen(false)}>
-              Cancel
-            </Button>
-          </DialogActions>
-        </Dialog>
-
-        <Dialog
+        <FirstSubmissionDialog
           open={isQuickStartOpen}
           onClose={() => setIsQuickStartOpen(false)}
-          maxWidth="md"
-          fullWidth
-        >
-          <DialogTitle>Submit Your First Kernel via cli tool!</DialogTitle>
-          <DialogContent dividers>
-            {isQuickStartOpen && (
-              <Suspense fallback={<Loading />}>
-                <MarkdownRenderer content={quickStartMarkdown} />
-              </Suspense>
-            )}
-          </DialogContent>
-          <DialogActions>
-            <Button onClick={() => setIsQuickStartOpen(false)}>Close</Button>
-          </DialogActions>
-        </Dialog>
+        />
 
         {error ? (
           <ErrorAlert status={errorStatus} message={error} />
@@ -239,7 +135,7 @@ export default function Home() {
                     onClick={() => setIsQuickStartOpen(true)}
                     sx={{ textTransform: "none", fontWeight: 500 }}
                   >
-                    Submit via cli
+                    Make your first submission
                   </Button>
                 </Box>
                 <Grid container spacing={3}>
@@ -285,22 +181,11 @@ export default function Home() {
                     <Button
                       variant="contained"
                       size="small"
-                      startIcon={<CodeIcon />}
-                      onClick={() => setIsLeaderboardSelectOpen(true)}
+                      startIcon={<TerminalIcon />}
+                      onClick={() => setIsQuickStartOpen(true)}
                       sx={{ textTransform: "none", fontWeight: 500 }}
                     >
-                      Submit via browser
-                      <Chip
-                        label="beta"
-                        size="small"
-                        sx={{
-                          ml: 1,
-                          height: 18,
-                          fontSize: "0.65rem",
-                          bgcolor: "warning.main",
-                          color: "warning.contrastText",
-                        }}
-                      />
+                      Make your first submission
                     </Button>
                   </Box>
                 </Box>

@@ -1,6 +1,9 @@
-import { screen, fireEvent, within } from "@testing-library/react";
-import { vi, expect, it, describe, beforeEach } from "vitest";
+import { render, screen, fireEvent, within } from "@testing-library/react";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
+import { vi, expect, it, describe, beforeEach, afterEach } from "vitest";
 import Leaderboard from "./Leaderboard";
+import { LeaderboardEditorRedirect } from "../../App";
+import { fetchUserSubmissions } from "../../api/api";
 import * as apiHook from "../../lib/hooks/useApi";
 import { renderWithRouter } from "../../tests/test-utils";
 
@@ -37,6 +40,23 @@ const mockReference = "import torch";
 const mockStarter = "def custom_kernel(data):\n    return data";
 const mockName = "test-game";
 
+function RouteLocation() {
+  const location = useLocation();
+  return <output data-testid="route-location">{location.pathname}{location.search}</output>;
+}
+
+function renderLeaderboard(route = "/leaderboard/42") {
+  return render(
+    <MemoryRouter initialEntries={[route]}>
+      <Routes>
+        <Route path="/leaderboard/:id" element={<Leaderboard />} />
+        <Route path="/leaderboard/:id/editor" element={<LeaderboardEditorRedirect />} />
+      </Routes>
+      <RouteLocation />
+    </MemoryRouter>,
+  );
+}
+
 describe("Leaderboard", () => {
   const mockCall = vi.fn();
 
@@ -45,6 +65,10 @@ describe("Leaderboard", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2025-01-01T00:00:00Z")); // freeze "now"
     currentAuth = { me: null }; // default: not authed
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   // -------------------- Basic rendering --------------------
@@ -97,7 +121,7 @@ describe("Leaderboard", () => {
     // Tabs exist
     const rankingsTab = screen.getByRole("tab", { name: /Rankings/i });
     const referenceTab = screen.getByRole("tab", { name: /Starter Code/i });
-    const submissionTab = screen.getByRole("tab", { name: /Submission/i });
+    const submissionTab = screen.getByRole("tab", { name: "Submission History" });
     expect(rankingsTab).toBeInTheDocument();
     expect(referenceTab).toBeInTheDocument();
     expect(submissionTab).toBeInTheDocument();
@@ -208,7 +232,7 @@ describe("Leaderboard", () => {
     const mockData = {
       name: "test-empty",
       description: "",
-      deadline: "",
+      deadline: mockDeadline,
       gpu_types: ["T1"],
       rankings: {},
     };
@@ -423,7 +447,7 @@ describe("Leaderboard", () => {
     expect(screen.getByText(/user1/)).toBeInTheDocument();
   });
 
-  it("can switch from Rankings to Submission tab when not authed", () => {
+  it("can switch from Rankings to Submission History when not authed", () => {
     const mockData = {
       deadline: mockDeadline,
       description: mockDescription,
@@ -444,13 +468,14 @@ describe("Leaderboard", () => {
 
     renderWithRouter(<Leaderboard />);
 
-    fireEvent.click(screen.getByRole("tab", { name: /Submission/i }));
-    expect(screen.getByText(/please login to submit/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("tab", { name: "Submission History" }));
+    expect(screen.getByText("Log in to view your submission history.")).toBeInTheDocument();
+    expect(screen.queryByText(/login to submit/i)).not.toBeInTheDocument();
   });
 
   // -------------------- Submission tab: authed vs not authed --------------------
 
-  it("Submission tab shows login tip when not authed", () => {
+  it("bookmarked submission history asks anonymous users to log in to view it", () => {
     const mockData = {
       name: "lb-noauth",
       description: "",
@@ -469,17 +494,61 @@ describe("Leaderboard", () => {
       call: mockCall,
     });
 
-    // No need to rely on URL for this test; just render and click the tab
-    renderWithRouter(<Leaderboard />);
-
-    // Switch to the Submission tab explicitly
-    fireEvent.click(screen.getByRole("tab", { name: /Submission/i }));
-
-    // Now the Submission panel should be visible for non-authed users
-    expect(screen.getByText(/please login to submit/i)).toBeInTheDocument();
+    renderLeaderboard("/leaderboard/42?tab=submission");
+    expect(screen.getByRole("tab", { name: "Submission History" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByText("Log in to view your submission history.")).toBeInTheDocument();
+    expect(screen.queryByTestId("submission-history-section")).not.toBeInTheDocument();
+    expect(document.querySelector('input[type="file"]')).toBeNull();
   });
 
-  it("Submission tab renders submit UI when authed (URL drives tab)", () => {
+  it("logged-in users can view and refresh existing history without an upload form", () => {
+    currentAuth = { me: { authenticated: true, user: { identity: "u-1" } } };
+
+    const mockData = {
+      name: "lb-auth",
+      description: "",
+      deadline: mockDeadline,
+      gpu_types: ["T1"],
+      reference: mockReference,
+      starter: mockStarter,
+      rankings: { T1: [] },
+    };
+
+    const fetchHistory = vi.fn();
+    (apiHook.fetcherApiCallback as ReturnType<typeof vi.fn>).mockImplementation((fetcher: unknown) => ({
+      data: fetcher === fetchUserSubmissions ? {
+        total: 1,
+        limit: 10,
+        items: [{
+          submission_id: 901,
+          file_name: "existing-kernel.py",
+          submitted_at: "2024-12-31T12:00:00Z",
+          submission_done: true,
+          status: "success",
+          runs: [],
+        }],
+      } : mockData,
+      loading: false,
+      error: null,
+      errorStatus: null,
+      call: fetcher === fetchUserSubmissions ? fetchHistory : mockCall,
+    }));
+
+    renderLeaderboard("/leaderboard/42?tab=submission");
+
+    expect(screen.queryByText(/Log in to view/i)).not.toBeInTheDocument();
+    expect(screen.getByTestId("submission-history-section")).toBeInTheDocument();
+    expect(screen.getByText("existing-kernel.py")).toBeInTheDocument();
+    expect(fetchHistory).toHaveBeenCalledWith("42", "u-1", 1, 10);
+    fetchHistory.mockClear();
+    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    expect(fetchHistory).toHaveBeenCalledWith("42", "u-1", 1, 10);
+    expect(screen.queryByTestId("leaderboard-submit-btn")).not.toBeInTheDocument();
+    expect(document.querySelector('input[type="file"]')).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Submit$/i })).not.toBeInTheDocument();
+  });
+
+  it("opens the shared CLI guide from the active leaderboard header without exposing the old editor", () => {
     currentAuth = { me: { authenticated: true, user: { identity: "u-1" } } };
 
     const mockData = {
@@ -500,50 +569,15 @@ describe("Leaderboard", () => {
       call: mockCall,
     });
 
-    renderWithRouter(<Leaderboard />);
+    renderLeaderboard("/leaderboard/42?editor");
 
     // Switch to the Submission tab explicitly
     fireEvent.click(screen.getByRole("tab", { name: /Submission/i }));
 
-    // Login tip should NOT be visible; submission card should be visible
-    expect(
-      screen.queryByText(/please login to submit/i),
-    ).not.toBeInTheDocument();
-    expect(screen.getByTestId("leaderboard-submit-btn")).toBeInTheDocument();
-    expect(
-      screen.getByTestId("submission-history-section"),
-    ).toBeInTheDocument();
-  });
-
-  it("shows Submit button when deadline is in the future", () => {
-    currentAuth = { me: { authenticated: true, user: { identity: "u-1" } } };
-
-    const mockData = {
-      name: "lb-auth",
-      description: "",
-      deadline: mockDeadline,
-      gpu_types: ["T1"],
-      reference: mockReference,
-      starter: mockStarter,
-      rankings: { T1: [] },
-    };
-
-    (apiHook.fetcherApiCallback as ReturnType<typeof vi.fn>).mockReturnValue({
-      data: mockData,
-      loading: false,
-      error: null,
-      errorStatus: null,
-      call: mockCall,
-    });
-
-    renderWithRouter(<Leaderboard />);
-
-    // Switch to the Submission tab explicitly
-    fireEvent.click(screen.getByRole("tab", { name: /Submission/i }));
-
-    const submit_btn = screen.getByTestId("leaderboard-submit-btn");
-    expect(submit_btn).toBeInTheDocument();
-    expect(submit_btn).not.toBeDisabled();
+    expect(screen.queryByTestId("leaderboard-submit-btn")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Code Editor/i })).not.toBeInTheDocument();
+    const guide = screen.getByRole("button", { name: "Make your first submission" });
+    expect(guide).toBeEnabled();
 
     expect(
       screen.queryByTestId("deadline-passed-text"),
@@ -551,6 +585,8 @@ describe("Leaderboard", () => {
     expect(
       screen.getByTestId("submission-history-section"),
     ).toBeInTheDocument();
+    fireEvent.click(guide);
+    expect(screen.getByRole("dialog", { name: "Make your first submission" })).toBeInTheDocument();
   });
 
   it("shows expired message when deadline is in the past", () => {
@@ -582,6 +618,7 @@ describe("Leaderboard", () => {
     expect(
       screen.queryByTestId("leaderboard-submit-btn"),
     ).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Make your first submission" })).not.toBeInTheDocument();
 
     const deadline_txt = screen.getByTestId("deadline-passed-text");
     expect(
@@ -590,5 +627,53 @@ describe("Leaderboard", () => {
     expect(
       screen.getByTestId("submission-history-section"),
     ).toBeInTheDocument();
+  });
+
+  it("opens the same CLI guide from the empty rankings state", () => {
+    (apiHook.fetcherApiCallback as ReturnType<typeof vi.fn>).mockReturnValue({
+      data: { name: mockName, description: "", deadline: mockDeadline, rankings: {}, gpu_types: ["B200"] },
+      loading: false,
+      error: null,
+      errorStatus: null,
+      call: mockCall,
+    });
+    renderLeaderboard();
+    const buttons = screen.getAllByRole("button", { name: "Make your first submission" });
+    expect(buttons).toHaveLength(2);
+    fireEvent.click(buttons[1]);
+    expect(screen.getByRole("dialog", { name: "Make your first submission" })).toBeInTheDocument();
+  });
+
+  it("does not invite new submissions on an expired empty leaderboard", () => {
+    (apiHook.fetcherApiCallback as ReturnType<typeof vi.fn>).mockReturnValue({
+      data: { name: mockName, description: "", deadline: mockExpiredDeadline, rankings: {}, gpu_types: ["B200"] },
+      loading: false,
+      error: null,
+      errorStatus: null,
+      call: mockCall,
+    });
+    renderLeaderboard();
+    expect(screen.getByText("This competition has ended without submissions.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Make your first submission" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Be the first to submit/i)).not.toBeInTheDocument();
+  });
+
+  it("redirects old editor URLs to the same leaderboard starter code and preserves other parameters", () => {
+    (apiHook.fetcherApiCallback as ReturnType<typeof vi.fn>).mockReturnValue({
+      data: { name: mockName, description: "", deadline: mockDeadline, starter: mockStarter, rankings: {}, gpu_types: ["B200"] },
+      loading: false,
+      error: null,
+      errorStatus: null,
+      call: mockCall,
+    });
+    renderLeaderboard("/leaderboard/543/editor?gpu=B200&tab=submission&editor");
+    const location = new URL(screen.getByTestId("route-location").textContent!, "https://www.gpumode.com");
+    expect(location.pathname).toBe("/leaderboard/543");
+    expect(location.searchParams.get("tab")).toBe("reference");
+    expect(location.searchParams.get("gpu")).toBe("B200");
+    expect(location.searchParams.has("editor")).toBe(false);
+    expect(screen.getByRole("tab", { name: "Starter Code" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByText(/custom_kernel/)).toBeInTheDocument();
+    expect(mockCall).toHaveBeenCalledWith("543");
   });
 });
