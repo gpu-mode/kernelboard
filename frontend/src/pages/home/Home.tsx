@@ -58,6 +58,14 @@ const BEGINNER_PROBLEM_NAMES = new Set([
   "sort_v2",
   "vectoradd_v2",
   "vectorsum_v2",
+  "conv2d_v3",
+  "grayscale_v3",
+  "histogram_v3",
+  "matmul_v3",
+  "prefixsum_v3",
+  "sort_v3",
+  "vectoradd_v3",
+  "vectorsum_v3",
 ]);
 
 function isBeginnerProblem(name: string): boolean {

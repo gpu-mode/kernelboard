@@ -21,7 +21,7 @@ popcorn-cli setup
 ## 4) Submit to leaderboard
 
 ```bash
-popcorn-cli submit --gpu A100 --leaderboard grayscale_v2 --mode leaderboard submission.py
+popcorn-cli submit --gpu A100 --leaderboard grayscale_v3 --mode leaderboard submission.py
 ```
 
 For a full overview of the commands, check out the [popcorn-cli repo](https://github.com/gpu-mode/popcorn-cli).
