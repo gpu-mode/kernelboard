@@ -117,3 +117,38 @@ def test_uncached_diagnostic_path_does_not_use_redis(client, monkeypatch):
     response = client.get('/api/leaderboard-summaries?use_beta')
     assert response.status_code == 200
     assert any(lb['top_users'] for lb in response.get_json()['data']['leaderboards'])
+
+
+def test_cached_historical_rankings_resolve_current_display_names(client, app, monkeypatch):
+    from kernelboard.api import leaderboard_summaries as summaries
+    from kernelboard.lib.db import get_db_connection
+
+    with app.app_context():
+        conn = get_db_connection()
+        with conn.cursor() as cur:
+            cur.execute("UPDATE leaderboard.leaderboard SET deadline = NOW() - INTERVAL '1 day'")
+            cur.execute("SELECT id FROM leaderboard.leaderboard")
+            ids = [row[0] for row in cur.fetchall()]
+        summaries._delete_cached_top_users(summaries._get_redis(), ids)
+        conn.commit()
+
+    first = client.get('/api/leaderboard-summaries')
+    assert first.status_code == 200
+    users = [user for board in first.json['data']['leaderboards'] for user in (board['top_users'] or [])]
+    assert users
+    renamed_id = users[0]['user_id']
+    # A CLI profile update only changes the shared database, without notifying Redis.
+    with app.app_context():
+        conn = get_db_connection()
+        with conn.cursor() as cur:
+            cur.execute("UPDATE leaderboard.user_info SET user_name = %s WHERE id = %s", ("Renamed user", renamed_id))
+        conn.commit()
+
+    def unexpected_recompute():
+        raise AssertionError("An ended ranking should still use its cached scores")
+
+    monkeypatch.setattr(summaries, '_get_query_for_ids', unexpected_recompute)
+    second = client.get('/api/leaderboard-summaries')
+    assert second.status_code == 200
+    updated_users = [user for board in second.json['data']['leaderboards'] for user in (board['top_users'] or [])]
+    assert all(user['user_name'] == 'Renamed user' for user in updated_users if user['user_id'] == renamed_id)

@@ -37,13 +37,14 @@ import {
 } from "../../../api/api";
 import { isExpired } from "../../../lib/date/utils";
 import { compareGpuTypes } from "../../../lib/utils/gpu";
-import { formatMicrosecondsNum, formatMicroseconds } from "../../../lib/utils/ranking";
+import { formatMicrosecondsNum } from "../../../lib/utils/ranking";
 import { useThemeStore } from "../../../lib/store/themeStore";
 import type {
   NavigationItem,
   SelectedSubmission,
 } from "./submissionTypes";
 import { useSubmissionSidebarActions } from "./SubmissionSidebarContext";
+import { formatTrendTooltip } from "./formatTrendTooltip";
 
 // Register only the chart features used here instead of the full ECharts bundle.
 echarts.use([
@@ -1099,18 +1100,7 @@ export default function UserTrendChart({ leaderboardId, defaultUsers, defaultGpu
     },
     tooltip: {
       trigger: "item",
-      formatter: (params: { value: [number, number]; data: { gpu_type?: string | null; user_name?: string | null }; seriesName: string }) => {
-        const date = new Date(params.value[0]);
-        const score = formatMicroseconds(params.value[1]);
-        const gpuType = params.data.gpu_type || "Unknown";
-        const userName = params.data.user_name || params.seriesName;
-        return `
-          <strong>${userName}</strong><br/>
-          GPU Type: ${gpuType}<br/>
-          Time: ${date.toLocaleString()}<br/>
-          Score: ${score}
-        `;
-      },
+      formatter: formatTrendTooltip,
     },
     legend: {
       data: series.map((s) => s.name),
