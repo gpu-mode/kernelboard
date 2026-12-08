@@ -1,6 +1,10 @@
 from unittest.mock import MagicMock, patch
 from urllib.parse import parse_qs, urlparse
 
+import pytest
+
+from kernelboard.api.auth import _safe_next_url
+
 
 def test_login(client):
     response = client.get("api/me")
@@ -182,3 +186,73 @@ def assert_redirect_with_error(
     # message check (optional)
     if expected_message is not None:
         assert qs.get("message") == [expected_message]
+
+
+@pytest.mark.parametrize(
+    "raw, expected",
+    [
+        ("/leaderboard/42", "/leaderboard/42"),
+        ("/leaderboard/42?tab=submission#top", "/leaderboard/42?tab=submission#top"),
+        (None, None),
+        ("", None),
+        ("leaderboard/42", None),
+        ("https://evil.com", None),
+        ("//evil.com", None),
+        ("/\\evil.com", None),
+        ("\\\\evil.com", None),
+        ("/\t/evil.com", None),
+        ("/\n/evil.com", None),
+        ("javascript:alert(1)", None),
+    ],
+)
+def test_safe_next_url(raw, expected):
+    assert _safe_next_url(raw) == expected
+
+
+def test_auth_drops_offsite_next(client):
+    client.get("/api/auth/discord?next=/%5Cevil.com")
+    with client.session_transaction() as s:
+        assert "oauth2_next" not in s
+
+
+def test_callback_never_redirects_offsite(client):
+    # A session written before validation existed could still hold a hostile URL.
+    with client.session_transaction() as s:
+        s["oauth2_state"] = "123"
+        s["oauth2_next"] = "//evil.com/phish"
+
+    token_response = MagicMock()
+    token_response.status_code = 200
+    token_response.json.return_value = {"access_token": "token1"}
+    userinfo_response = MagicMock()
+    userinfo_response.status_code = 200
+    userinfo_response.json.return_value = {"id": "789"}
+
+    with patch("kernelboard.api.auth.requests.post", return_value=token_response), patch(
+        "kernelboard.api.auth.requests.get", return_value=userinfo_response
+    ):
+        response = client.get("api/auth/discord/callback?state=123&code=456")
+    assert response.status_code == 302
+    assert response.headers.get("Location") == "/"
+
+
+def test_callback_keeps_same_origin_next(client):
+    with client.session_transaction() as s:
+        s["oauth2_state"] = "123"
+    client_next = "/leaderboard/42?tab=submission"
+    client.get(f"/api/auth/discord?next={client_next}")
+
+    token_response = MagicMock()
+    token_response.status_code = 200
+    token_response.json.return_value = {"access_token": "token1"}
+    userinfo_response = MagicMock()
+    userinfo_response.status_code = 200
+    userinfo_response.json.return_value = {"id": "789"}
+
+    with client.session_transaction() as s:
+        state = s["oauth2_state"]
+    with patch("kernelboard.api.auth.requests.post", return_value=token_response), patch(
+        "kernelboard.api.auth.requests.get", return_value=userinfo_response
+    ):
+        response = client.get(f"api/auth/discord/callback?state={state}&code=456")
+    assert response.headers.get("Location") == client_next
