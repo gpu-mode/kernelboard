@@ -42,7 +42,6 @@ jobs:
 
       - name: Run Python tests
         run: pytest --tb=short
-        continue-on-error: true
 
       - name: Run frontend tests
         run: cd frontend && npm test -- --run
