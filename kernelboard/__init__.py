@@ -9,16 +9,12 @@ from flask_session import Session
 from flask_talisman import Talisman
 from werkzeug.middleware.proxy_fix import ProxyFix
 
-from kernelboard import color, health
-from kernelboard import error as error
-from kernelboard import index as index
-from kernelboard import leaderboard as leaderboard
-from kernelboard import news as news
+from kernelboard import health
 from kernelboard.api import create_api_blueprint
 from kernelboard.api.auth import User, providers
-from kernelboard.lib import db, env, score, time
+from kernelboard.lib import db, env
 from kernelboard.lib.logging import configure_logging
-from kernelboard.lib.rate_limiter import limiter
+from kernelboard.lib.rate_limiter import limiter, limiter_storage_uri
 from kernelboard.lib.redis_connection import get_redis_connection
 from kernelboard.lib.status_code import http_error
 from kernelboard.og_tags import get_og_tags_for_path, inject_og_tags, is_social_crawler
@@ -66,6 +62,10 @@ def create_app(test_config=None):
 
     if test_config is not None:
         app.config.from_mapping(test_config)
+
+    # Derived after test_config so tests rate-limit against their own Redis.
+    # check_env_vars guarantees REDIS_URL is set.
+    app.config["RATELIMIT_STORAGE_URI"] = limiter_storage_uri(app.config["REDIS_URL"])
 
     # Compress scripts, styles and JSON without adding a response cache.
     app.config["COMPRESS_REGISTER"] = False
@@ -138,11 +138,6 @@ def create_app(test_config=None):
 
     # Initialize rate limiter
     limiter.init_app(app)
-
-    app.add_template_filter(color.to_color, "to_color")
-    app.add_template_filter(score.format_score, "format_score")
-    app.add_template_filter(time.to_time_left, "to_time_left")
-    app.add_template_filter(time.format_datetime, "format_datetime")
 
     app.register_blueprint(health.blueprint)
     app.add_url_rule("/health", endpoint="health")

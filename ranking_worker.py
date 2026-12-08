@@ -51,7 +51,7 @@ DETHRONE_TEMPLATES = [
 
 
 def format_score(score):
-    """Format score as microseconds with 3 decimal places (matches kernelboard/lib/score.py)."""
+    """Format a score in seconds as microseconds with 3 decimal places."""
     return f"{float(score) * 1_000_000:.3f}\u03bcs"
 
 

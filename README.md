@@ -117,32 +117,24 @@ Here's how to get started:
 
 ## Running tests
 
-We use pytest for testing and coverage.py for measuring code coverage. Follow
-these steps to run the test suite:
+With Docker running:
 
-1. Make the project installable:
+```shell
+pip install -r requirements.txt && pip install -e .
+pytest
+```
 
-   ```shell
-   pip install -e .
-   ```
-   This tells `pip` to install the project in editable mode, so that as you make
-   changes to your local sandbox, you only need to reinstall if you make
-   metadata changes such as adding new dependencies.
+The tests start throwaway Postgres and Redis containers on free ports, load
+`tests/data.sql` once, and give each test its own copy of the database. To use
+servers you already run instead of Docker, set either or both of:
 
-2. Next, run pytest:
+- `KB_TEST_DATABASE_URL`: a Postgres server URL, e.g.
+  `postgresql://postgres@localhost:5432/postgres`. Tests create and drop
+  databases on it, and load the data with `psql` from your PATH.
+- `KB_TEST_REDIS_URL`: a Redis database URL. Tests flush it, so use a spare
+  one, e.g. `redis://localhost:6379/15`.
 
-   ```shell
-   pytest -v
-   ```
-
-3. Finally, take a look at code coverage:
-
-   ```shell
-   coverage run -m pytest
-   coverage report -m
-   ```
-
-   We would like to keep code coverage high, ideally above 90%.
+Coverage: `coverage run -m pytest && coverage report -m`.
 
 ## Run the development server
 
@@ -163,15 +155,23 @@ You should see this response, indicating everything is working:
 }
 ```
 
-If making changes to Procfile, gunicorn.conf.py, or other Heroku-related
-changes, use this command to test:
+## Deployment
+
+Production runs on Northflank, which builds and deploys on every push to
+`main`. To try the production server locally (for example after changing
+`Procfile` or `gunicorn.conf.py`), run it the way the `Procfile` does:
 
 ```
-heroku local web
+PORT=8000 gunicorn --config gunicorn.conf.py "kernelboard:create_app()"
 ```
 
-The gunicorn server will use port 8000, so visit http://localhost:8000/health
-(instead of port 5000, used by the Flask server).
+Without `FLASK_DEBUG=1`, `.env` is not loaded, so export its variables first.
+Production mode redirects plain HTTP to HTTPS and trusts the proxy's headers,
+so check it with:
+
+```
+curl -H "X-Forwarded-Proto: https" http://localhost:8000/health
+```
 
 ## React Web App [WIP]
 

@@ -1,312 +1,136 @@
+"""
+Test servers. By default each session starts throwaway Postgres and Redis
+containers on free host ports, so only Docker is needed. To use servers you
+already run instead, set:
+
+  KB_TEST_DATABASE_URL  Postgres server URL. Tests create and drop databases
+                        on it, and load tests/data.sql with the host `psql`.
+  KB_TEST_REDIS_URL     Redis database URL. Tests FLUSH it before every test.
+"""
+
+import contextlib
 import os
-import random
 import secrets
-import string
 import subprocess
 import time
+from pathlib import Path
+from urllib.parse import urlparse
 
 import psycopg2
 import pytest
+import redis
 
 from kernelboard import create_app
 
-
-def get_test_redis_url(port: int):
-    return f"redis://localhost:{port}/0"
+DATA_SQL = Path(__file__).parent / "data.sql"
 
 
-def get_test_redis_port() -> int:
-    return 6380
-
-
-def get_test_db_info():
-    port = 5433
-    password = "test"
-    db_url = f"postgresql://postgres:{password}@localhost:{port}"
-
-    return {
-        "port": port,
-        "password": password,
-        "db_url": db_url,
-    }
-
-
-def _short_random_string() -> str:
-    """Returns a random string of 6 lowercase letters."""
-    return "".join(random.choice(string.ascii_lowercase) for i in range(6))
+def _with_database(server_url: str, database: str) -> str:
+    return urlparse(server_url)._replace(path=f"/{database}").geturl()
 
 
 def _execute_sql(url: str, sql: str):
-    """
-    Executes a SQL statement on a database.
-
-    Args:
-        url: The URL of the database.
-        sql: The SQL statement to execute.
-    """
     conn = psycopg2.connect(url)
-    conn.autocommit = True
-    with conn.cursor() as cur:
-        cur.execute(sql)
+    conn.autocommit = True  # CREATE/DROP DATABASE can't run in a transaction.
+    try:
+        with conn.cursor() as cur:
+            cur.execute(sql)
+    finally:
+        conn.close()
+
+
+@contextlib.contextmanager
+def _container(port: int, *docker_run_args: str):
+    """Runs a throwaway container with `port` published on a free localhost
+    port. Yields (container id, host port) and removes the container after."""
+    hint = "Start Docker, or set KB_TEST_DATABASE_URL and KB_TEST_REDIS_URL to use your own servers."
+    try:
+        container = subprocess.run(
+            ["docker", "run", "--detach", "--rm", f"--publish=127.0.0.1::{port}", *docker_run_args],
+            check=True, capture_output=True, text=True,
+        ).stdout.strip()
+    except FileNotFoundError:
+        pytest.exit(f"Tests need Docker, but `docker` is not installed. {hint}", returncode=1)
+    except subprocess.CalledProcessError as e:
+        pytest.exit(f"Could not start a test container: {e.stderr.strip()}\n{hint}", returncode=1)
+    try:
+        address = subprocess.run(
+            ["docker", "port", container, f"{port}/tcp"], check=True, capture_output=True, text=True,
+        ).stdout.split()[0]  # e.g. "127.0.0.1:55012"
+        yield container, int(address.rsplit(":", 1)[1])
+    finally:
+        subprocess.run(["docker", "rm", "--force", container], capture_output=True)
+
+
+def _wait_until_ready(connect, timeout_s: float = 30):
+    deadline = time.monotonic() + timeout_s
+    while True:
+        try:
+            return connect()
+        except Exception:
+            if time.monotonic() > deadline:
+                raise
+            time.sleep(0.2)
 
 
 @pytest.fixture(scope="session")
-def db_server():
-    """Starts a DB server and creates a template DB once per session."""
+def template_db():
+    """Yields (server URL, template database name). The template holds
+    tests/data.sql; every test gets its own fast copy of it."""
+    with contextlib.ExitStack() as cleanup:
+        server_url = os.environ.get("KB_TEST_DATABASE_URL")
+        if server_url:
+            psql = ["psql"]
+            psql_server_url = server_url
+        else:
+            container, port = cleanup.enter_context(_container(
+                5432, "--env=POSTGRES_HOST_AUTH_METHOD=trust", "--tmpfs=/var/lib/postgresql/data", "postgres:16",
+            ))
+            server_url = f"postgresql://postgres@127.0.0.1:{port}/postgres"
+            _wait_until_ready(lambda: psycopg2.connect(server_url).close())
+            # Load data with the container's psql so the host needs none.
+            psql = ["docker", "exec", "--interactive", container, "psql"]
+            psql_server_url = "postgresql://postgres@localhost/postgres"
 
-    container_name = f"kernelboard_db_{_short_random_string()}"
-
-    test_db = get_test_db_info()
-
-    port = test_db["port"]
-    password = test_db["password"]
-    db_url = test_db["db_url"]
-
-    docker_run_cmd = [
-        "docker",
-        "run",
-        "-d",
-        f"--name={container_name}",
-        "-e",
-        f"POSTGRES_PASSWORD={password}",
-        "-p",
-        f"{port}:5432",
-        "--tmpfs",
-        "/var/lib/postgresql/data",
-        "postgres:16",
-    ]
-
-    try:
-        print(f"Attempting to start database container {container_name}...")
-        subprocess.run(docker_run_cmd, check=True, capture_output=True)
-        print("Database container started.")
-
-        print("Waiting for database container to be ready...")
-        attempts = 0
-        max_attempts = 30
-        ready = False
-        while attempts < max_attempts:
-            time.sleep(1)
-            try:
-                docker_exec_cmd = [
-                    "docker",
-                    "exec",
-                    container_name,
-                    "pg_isready",
-                    "-U",
-                    "postgres",
-                ]
-                result = subprocess.run(
-                    docker_exec_cmd, check=True, capture_output=True, text=True
-                )
-                if "accepting connections" in result.stdout:
-                    print("Database container is ready.")
-                    ready = True
-                    break
-            except subprocess.CalledProcessError as e:
-                print(
-                    f"Attempt {attempts + 1}/{max_attempts}: Database container not ready yet: {e.stderr}"
-                )
-            attempts += 1
-
-        if not ready:
-            raise TimeoutError(
-                f"Database container did not become ready within {max_attempts} attempts."
-            )
-
-        db_name = f"kernelboard_template_{_short_random_string()}"
-        _execute_sql(db_url, f"CREATE DATABASE {db_name}")
-
-        # Load data.sql into the template database:
-        result = subprocess.run(
-            [
-                "psql",
-                "-h",
-                "localhost",
-                "-U",
-                "postgres",
-                "-p",
-                f"{port}",
-                "-d",
-                db_name,
-                "-f",
-                "tests/data.sql",
-            ],
-            env={**os.environ, "PGPASSWORD": password},
-        )
-
-        if result.returncode != 0:
-            pytest.exit("Error loading data.sql", returncode=1)
-
-        # Yield the template database URL and name so that the tests can use it:
-        yield {"db_url": db_url, "db_name": db_name}
-
-    finally:
-        print("Stopping database container...")
-        try:
+        template = f"kernelboard_template_{secrets.token_hex(4)}"
+        _execute_sql(server_url, f"CREATE DATABASE {template}")
+        cleanup.callback(_execute_sql, server_url, f"DROP DATABASE {template}")
+        with DATA_SQL.open("rb") as data:
             subprocess.run(
-                ["docker", "stop", container_name],
-                check=True,
-                capture_output=True,
+                [*psql, "--quiet", "--set=ON_ERROR_STOP=1", f"--dbname={_with_database(psql_server_url, template)}"],
+                stdin=data, stdout=subprocess.DEVNULL, check=True,
             )
-            print("Database container stopped.")
-        except subprocess.CalledProcessError as e:
-            print(f"Could not stop database container. Error: {e.stderr}")
-
-        print("Removing database container...")
-        try:
-            subprocess.run(
-                ["docker", "rm", container_name],
-                check=True,
-                capture_output=True,
-            )
-            print("Container removed.")
-        except subprocess.CalledProcessError as e:
-            print(f"Could not remove database container. Error: {e.stderr}")
+        yield server_url, template
 
 
 @pytest.fixture(scope="session")
-def redis_server():
-    """
-    Starts a Redis Docker container for the test session.
-    """
-    container_name = f"kernelboard_redis_{_short_random_string()}"
-    port = get_test_redis_port()
-    redis_url = get_test_redis_url(port)
-
-    docker_run_cmd = [
-        "docker",
-        "run",
-        "-d",
-        f"--name={container_name}",
-        "-p",
-        f"{port}:6379",
-        "--tmpfs",
-        "/data",
-        "redis:7-alpine",
-        "redis-server",
-        "--save",
-        '""',
-        "--appendonly",
-        "no",
-    ]
-
-    try:
-        print(f"Attempting to start Redis container {container_name}...")
-        subprocess.run(docker_run_cmd, check=True, capture_output=True)
-        print("Redis container started.")
-
-        print("Waiting for Redis container to be ready...")
-        attempts = 0
-        max_attempts = 30
-        ready = False
-        while attempts < max_attempts:
-            time.sleep(1)
-            try:
-                docker_exec_cmd = [
-                    "docker",
-                    "exec",
-                    container_name,
-                    "redis-cli",
-                    "ping",
-                ]
-                result = subprocess.run(
-                    docker_exec_cmd, check=True, capture_output=True, text=True
-                )
-                if "PONG" in result.stdout:
-                    print("Redis container is ready.")
-                    ready = True
-                    break
-            except subprocess.CalledProcessError as e:
-                print(
-                    f"Attempt {attempts + 1}/{max_attempts}: Redis container not ready yet: {e.stderr.strip()}"
-                )
-            attempts += 1
-
-        if not ready:
-            logs_cmd = ["docker", "logs", container_name]
-            logs_result = subprocess.run(
-                logs_cmd, capture_output=True, text=True
-            )
-            print(
-                f"Container logs:\n{logs_result.stdout}\n{logs_result.stderr}"
-            )
-            raise TimeoutError(
-                f"Redis container did not become ready within {max_attempts} attempts."
-            )
-
-        yield redis_url
-
-    finally:
-        print(f"Stopping Redis container {container_name}...")
-        try:
-            subprocess.run(
-                ["docker", "stop", container_name],
-                check=True,
-                capture_output=True,
-            )
-            print("Redis container stopped.")
-        except subprocess.CalledProcessError as e:
-            print(
-                f"Could not stop Redis container {container_name}. Error: {e.stderr}"
-            )
-
-        print(f"Removing Redis container {container_name}...")
-        try:
-            subprocess.run(
-                ["docker", "rm", container_name],
-                check=True,
-                capture_output=True,
-            )
-            print("Redis container removed.")
-        except subprocess.CalledProcessError as e:
-            print(
-                f"Could not remove Redis container {container_name}. Error: {e.stderr}"
-            )
+def redis_url():
+    url = os.environ.get("KB_TEST_REDIS_URL")
+    if url:
+        yield url
+        return
+    with _container(6379, "--tmpfs=/data", "redis:7-alpine") as (_, port):
+        url = f"redis://127.0.0.1:{port}/0"
+        _wait_until_ready(lambda: redis.from_url(url).ping())
+        yield url
 
 
 @pytest.fixture
-def app(db_server: dict, redis_server: str):
-    """
-    Creates a new test-specific DB for each test, configures the Flask app
-    with DB and Redis URLs, and cleans up.
-    """
+def app(template_db, redis_url, monkeypatch):
+    """An app on a fresh copy of the template DB and an empty Redis. The app
+    reads DATABASE_URL and REDIS_URL from the environment, as in production."""
+    server_url, template = template_db
+    database = f"kernelboard_test_{secrets.token_hex(4)}"
+    _execute_sql(server_url, f"CREATE DATABASE {database} TEMPLATE {template}")
+    redis.from_url(redis_url).flushdb()
+    monkeypatch.setenv("DATABASE_URL", _with_database(server_url, database))
+    monkeypatch.setenv("REDIS_URL", redis_url)
 
-    db_url = db_server["db_url"]
-    template_db = db_server["db_name"]
-    test_db = f"kernelboard_test_{_short_random_string()}"
+    yield create_app({"TESTING": True, "TALISMAN_FORCE_HTTPS": False})
 
-    _execute_sql(db_url, f"CREATE DATABASE {test_db} TEMPLATE {template_db}")
-
-    app = create_app(
-        {
-            "TESTING": True,
-            "SECRET_KEY": secrets.token_hex(),
-            "DATABASE_URL": f"{db_url}/{test_db}",
-            "REDIS_URL": redis_server,
-            "TALISMAN_FORCE_HTTPS": False,
-        }
-    )
-
-    yield app
-
-    _execute_sql(db_url, f"DROP DATABASE {test_db}")
+    _execute_sql(server_url, f"DROP DATABASE {database}")
 
 
 @pytest.fixture
 def client(app):
     return app.test_client()
-
-
-@pytest.fixture
-def runner(app):
-    return app.test_cli_runner()
-
-@pytest.fixture(autouse=True)
-def set_env(monkeypatch):
-    monkeypatch.setenv("DATABASE_URL", get_test_db_info()["db_url"])
-    monkeypatch.setenv("DISCORD_CLIENT_ID", "test")
-    monkeypatch.setenv("DISCORD_CLIENT_SECRET", "test")
-    monkeypatch.setenv("REDIS_URL", get_test_redis_url(get_test_redis_port()))
-    monkeypatch.setenv("SECRET_KEY", "test-secret")
-    monkeypatch.setenv("DISCORD_CLUSTER_MANAGER_API_BASE_URL", "test-secret")
