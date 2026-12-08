@@ -8,12 +8,13 @@ import {
   TableCell,
 } from "@mui/material";
 
-export function ReportCell({ report }: { report: string | null | undefined }) {
+// `report` is null when the run has no log to show.
+export function ReportCell({ report }: { report: string | null }) {
   const [open, setOpen] = useState(false);
 
   return (
     <TableCell>
-      {report ? (
+      {report !== null ? (
         <>
           <Button
             variant="text"

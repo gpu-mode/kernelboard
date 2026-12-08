@@ -1,48 +1,71 @@
-import { Box, Card, CardContent, Chip, type Theme, Typography } from "@mui/material";
+import { Box, Card, Typography } from "@mui/material";
 import { Link } from "react-router-dom";
-import { getMedalIcon } from "../../../components/common/medal.tsx";
+import { RankBadge } from "../../../components/common/medal.tsx";
 import { getTimeLeft, shouldHideTimeRemaining } from "../../../lib/date/utils.ts";
 import { formatMicroseconds } from "../../../lib/utils/ranking.ts";
 import { ColoredSquare } from "../../../components/common/ColoredSquare.tsx";
+import { monoFontFamily } from "../../../components/common/styles/theme.tsx";
+import { StatusLabel } from "../../../components/common/StatusLabel.tsx";
+
+const shortDate = new Intl.DateTimeFormat(undefined, {
+  month: "short",
+  day: "numeric",
+  year: "numeric",
+});
 
 const styles = {
-  leaderboardCard: {
+  card: {
+    p: 0,
     textDecoration: "none",
     color: "inherit",
     height: "100%",
     display: "flex",
     flexDirection: "column",
-    transition:
-      "transform 0.2s ease-in-out, box-shadow 0.2s ease-in-out, border-color 0.2s ease-in-out",
+    transition: "border-color 120ms, background-color 120ms",
     "&:hover": {
-      transform: "translateY(-2px)",
-      boxShadow: "0 4px 12px rgba(0,0,0,0.15)",
-      borderColor: (theme: Theme) => theme.palette.custom.secondary,
+      borderColor: "text.secondary",
     },
-    padding: 1,
-    "& .MuiCardContent-root:last-child": {
-      paddingBottom: 1,
+    "&:focus-visible": {
+      outline: "2px solid",
+      outlineColor: "primary.main",
+      outlineOffset: 2,
     },
   },
-  priorityGpuType: {
-    backgroundColor: "action.hover",
-    color: "text.secondary",
-    fontSize: "0.9rem",
-  },
-  topUsersList: {
+  head: {
+    px: 2,
+    pt: 1.75,
+    pb: 1.5,
     display: "flex",
-    justifyContent: "space-between",
+    flexDirection: "column",
+    gap: 0.5,
+  },
+  meta: {
+    fontFamily: monoFontFamily,
+    fontSize: "0.75rem",
+    color: "text.secondary",
+  },
+  podium: {
+    mt: "auto",
+    borderTop: 1,
+    borderColor: "divider",
+    px: 2,
+    pt: 1,
+    pb: 1.25,
+  },
+  podiumRow: {
+    display: "flex",
     alignItems: "center",
-    py: 0.25,
+    gap: 1,
+    py: 0.375,
+    minWidth: 0,
   },
-  userScore: {
-    fontFamily: "monospace",
-    fontSize: "0.9rem",
-    color: "text.secondary",
-  },
-  userName: {
-    fontSize: "0.9rem",
-    color: "text.secondary",
+  score: {
+    ml: "auto",
+    pl: 1,
+    fontFamily: monoFontFamily,
+    fontVariantNumeric: "tabular-nums",
+    fontSize: "0.8125rem",
+    whiteSpace: "nowrap",
   },
 };
 
@@ -69,96 +92,85 @@ interface LeaderboardTileProps {
 
 export default function LeaderboardTile({ leaderboard, expired, now }: LeaderboardTileProps) {
   const timeLeft = getTimeLeft(leaderboard.deadline, now);
-  const hideTimeRemaining = shouldHideTimeRemaining(leaderboard.deadline, now);
+  // Deadlines over a year out are effectively always-open practice boards.
+  const alwaysOpen = shouldHideTimeRemaining(leaderboard.deadline, now);
+  const deadline = new Date(leaderboard.deadline);
+  const deadlineText = Number.isNaN(deadline.getTime()) ? null : shortDate.format(deadline);
+  const topUsers = leaderboard.top_users ?? [];
 
   return (
-    <Card
-      component={Link}
-      to={`/leaderboard/${leaderboard.id}`}
-      sx={styles.leaderboardCard}
-    >
-      <CardContent
-        sx={{ flexGrow: 1, display: "flex", flexDirection: "column" }}
-      >
-        {/* Leaderboard Name */}
-        <Box sx={{ mb: 1, display: "flex", alignItems: "center", gap: 1 }}>
+    <Card component={Link} to={`/leaderboard/${leaderboard.id}`} sx={styles.card}>
+      <Box sx={styles.head}>
+        <Box sx={{ display: "flex", alignItems: "center", gap: 1, minWidth: 0 }}>
+          <ColoredSquare name={leaderboard.name} />
           <Typography
-            variant="h6"
             component="h3"
-            sx={{ fontFamily: "monospace" }}
+            sx={{
+              fontFamily: monoFontFamily,
+              fontSize: "0.9375rem",
+              fontWeight: 600,
+              minWidth: 0,
+              overflowWrap: "anywhere",
+            }}
           >
-            <ColoredSquare name={leaderboard.name} />
             {leaderboard.name}
           </Typography>
-          {expired && (
-            <Chip
-              label="Ended"
-              size="small"
-              sx={{
-                fontSize: "0.7rem",
-                height: 22,
-                bgcolor: "action.disabledBackground",
-                color: "text.secondary",
-              }}
-            />
-          )}
+          <Box sx={{ ml: "auto", flexShrink: 0 }}>
+            <StatusLabel status={expired ? "ended" : alwaysOpen ? "open" : "live"} />
+          </Box>
         </Box>
-
-        {/* Time Left */}
-        {!expired && !hideTimeRemaining && (
-          <Typography variant="body1" sx={{ color: "text.secondary" }}>
-            {timeLeft}
-          </Typography>
-        )}
-
-        {/* GPU Types */}
-        <Typography
-          variant="body2"
-          sx={{ mb: 2, color: "text.secondary", fontSize: "0.875rem" }}
-        >
-          {leaderboard.gpu_types.join(", ")}
-        </Typography>
-
-        {/* Top Users Section */}
-        {leaderboard.top_users && leaderboard.top_users.length > 0 && (
-          <Box sx={{ mt: "auto" }}>
-            {/* Priority GPU Type Chip */}
-            <Box
-              sx={{ display: "flex", justifyContent: "center", mt: 1, mb: 1 }}
-            >
-              <Chip
-                label={leaderboard.priority_gpu_type}
-                size="small"
-                sx={styles.priorityGpuType}
-              />
-            </Box>
-
-            {/* Top Users List */}
-            <Box>
-              {leaderboard.top_users.map((user) => (
-                <Box key={user.rank} sx={{ ...styles.topUsersList }}>
-                  <Box sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
-                    <Typography variant="body2" sx={styles.userName}>
-                      {user.user_name || " "}
-                    </Typography>
-                    {user.rank <= 3 && (
-                      <Typography
-                        component="span"
-                        sx={{ fontSize: "0.875rem" }}
-                      >
-                        {getMedalIcon(user.rank)}
-                      </Typography>
-                    )}
-                  </Box>
-                  <Typography variant="body2" sx={styles.userScore}>
-                    {formatMicroseconds(user.score)}
-                  </Typography>
-                </Box>
-              ))}
-            </Box>
+        <Typography sx={styles.meta}>{leaderboard.gpu_types.join(", ")}</Typography>
+        {expired ? (
+          deadlineText !== null && (
+            <Typography variant="body2" color="text.secondary">
+              {deadlineText}
+            </Typography>
+          )
+        ) : alwaysOpen ? null : (
+          <Box sx={{ display: "flex", flexWrap: "wrap", columnGap: 1, alignItems: "baseline" }}>
+            <Typography variant="body2" sx={{ fontWeight: 500 }}>
+              {timeLeft}
+            </Typography>
+            {deadlineText !== null && (
+              <Typography variant="body2" color="text.secondary">
+                · ends {deadlineText}
+              </Typography>
+            )}
           </Box>
         )}
-      </CardContent>
+      </Box>
+
+      {topUsers.length > 0 && (
+        <Box sx={styles.podium}>
+          <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", mb: 0.5 }}>
+            <Typography variant="overline" color="text.secondary" sx={{ textTransform: "uppercase" }}>
+              Top
+            </Typography>
+            <Typography
+              component="span"
+              sx={{ ...styles.meta, px: 0.75, py: 0.125, borderRadius: "4px", bgcolor: "action.hover" }}
+            >
+              {leaderboard.priority_gpu_type}
+            </Typography>
+          </Box>
+          {topUsers.map((user) => (
+            <Box key={user.rank} sx={styles.podiumRow}>
+              <RankBadge rank={user.rank} />
+              <Typography
+                variant="body2"
+                noWrap
+                sx={{ minWidth: 0, fontWeight: user.rank === 1 ? 600 : 400 }}
+              >
+                {/* Keep the row's height when the name is empty. */}
+                {user.user_name === "" ? " " : user.user_name}
+              </Typography>
+              <Typography component="span" sx={styles.score}>
+                {formatMicroseconds(user.score)}
+              </Typography>
+            </Box>
+          ))}
+        </Box>
+      )}
     </Card>
   );
 }

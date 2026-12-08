@@ -5,13 +5,15 @@ import { BrowserRouter, Routes, Route, Navigate, useParams, useSearchParams } fr
 import AppLayout from "./components/app-layout/AppLayout";
 import { CssBaseline, ThemeProvider } from "@mui/material";
 import { createAppTheme } from "./components/common/styles/theme";
-import Home from "./pages/home/Home";
 import ErrorPage from "./pages/Error";
 import Loading from "./components/common/loading";
 import { useAuthStore } from "./lib/store/authStore";
 import { useThemeStore } from "./lib/store/themeStore";
 import { lazy, Suspense, useEffect, useMemo } from "react";
 
+// Lazy like the rest so the entry chunk only carries the app shell; when / is the landing
+// route, index.html's boot script modulepreloads Home's chunks alongside the entry.
+const Home = lazy(() => import("./pages/home/Home"));
 const Leaderboard = lazy(() => import("./pages/leaderboard/Leaderboard"));
 const News = lazy(() => import("./pages/news/News"));
 const WorkingGroups = lazy(
@@ -56,7 +58,8 @@ function App() {
   // fetch user info on app
   const fetchMe = useAuthStore((s) => s.fetchMe);
   useEffect(() => {
-    fetchMe();
+    // fetchMe() stores failures in the auth store; it never rejects.
+    void fetchMe();
   }, [fetchMe]);
 
   const resolvedMode = useThemeStore((s) => s.resolvedMode);

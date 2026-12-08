@@ -30,6 +30,51 @@
       gtag('config', 'G-GNJL8MNT83');
     </script>
 
+    <!--
+      Landing-route boot: start the route's page chunk and data GETs now, in parallel with the
+      entry bundle, instead of after it downloads and runs.
+      - Page chunks: the build fills in ROUTE_CHUNKS for the pages listed in LANDING_PAGES in
+        vite.config.ts (which also says why the leaderboard is not one); in dev it stays {}.
+      - The build moves this script to an external file (bootScript in vite.config.ts): the
+        Flask CSP only allows same-origin script files.
+      - Data: requestData() in src/api/api.ts adopts each prefetched response by exact URL, once.
+      Mirrors the routes in src/App.tsx and the URLs in src/api/api.ts; if they drift, the
+      only cost is an unused request.
+    -->
+    <script id="kb-boot">
+      (function () {
+        var path = location.pathname;
+        var query = new URLSearchParams(location.search);
+        var routeChunks = /*ROUTE_CHUNKS*/ {};
+        var page = null;
+        var urls = ["/api/me"];
+        var match;
+        if (path === "/" || path === "/home") {
+          page = "home";
+          if (!query.has("use_beta") && !query.has("force_refresh")) urls.push("/api/leaderboard-summaries");
+        } else if ((match = /^\/leaderboard\/([^/]+)\/?$/.exec(path))) {
+          urls.push("/api/leaderboard/" + match[1]);
+        } else if (path === "/news" || path.indexOf("/news/") === 0) {
+          page = "news";
+          urls.push("/api/news");
+        }
+        ((page !== null && routeChunks[page]) || []).forEach(function (href) {
+          var link = document.createElement("link");
+          link.rel = "modulepreload";
+          link.crossOrigin = "";
+          link.href = href;
+          document.head.appendChild(link);
+        });
+        var prefetched = new Map();
+        urls.forEach(function (url) {
+          var response = fetch(url);
+          // The adopting caller handles failures; this only silences never-adopted ones.
+          response.catch(function () {});
+          prefetched.set(url, response);
+        });
+        window.__kbPrefetch = prefetched;
+      })();
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </head>
   <body>

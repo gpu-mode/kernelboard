@@ -1,5 +1,7 @@
+import { elementAt } from "../../lib/utils/array";
+
 // GPU-themed loading jokes
-export const gpuJokes = [
+const gpuJokes = [
   "Waiting for CUDA cores to wake up from their nap...",
   "Stuck in GPU traffic on the PCIe highway...",
   "Memory bandwidth: currently stuck in rush hour...",
@@ -30,8 +32,9 @@ export const gpuJokes = [
   "Loading at ludicrous speed! (Terms and conditions apply)",
   "Out of VRAM? That's a feature, not a bug...",
   "Vectorizing operations... teaching data to march in formation...",
-];
+] as const;
 
 export function getRandomGpuJoke(): string {
-  return gpuJokes[Math.floor(Math.random() * gpuJokes.length)];
+  // Math.random() < 1 keeps the index in range; the fallback only satisfies the checker.
+  return elementAt(gpuJokes, Math.floor(Math.random() * gpuJokes.length)) ?? gpuJokes[0];
 }

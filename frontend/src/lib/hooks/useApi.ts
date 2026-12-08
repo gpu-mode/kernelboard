@@ -1,9 +1,13 @@
 import { useCallback, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { APIError } from "../../api/api";
 
 type Fetcher<T, Args extends unknown[]> = (...args: Args) => Promise<T>;
 
-export const defaultRedirectMap: Record<number, string> = {
+// Status -> error page. Statuses without an entry stay on the page.
+type RedirectMap = Partial<Record<number, string>>;
+
+const defaultRedirectMap: RedirectMap = {
   401: "/401",
   404: "/404",
   500: "/500",
@@ -16,7 +20,7 @@ export const defaultRedirectMap: Record<number, string> = {
  * - `data`: the fetched result
  * - `loading`: whether the request is in progress
  * - `error`: the error message (if any)
- * - `errorStatus`: HTTP status code if the error is an instance of `APIError`
+ * - `errorStatus`: HTTP status code if the error is an `APIError`, otherwise 0
  * - `call`: function to manually trigger the fetch with arguments
  *
  * ### `call`
@@ -40,7 +44,7 @@ export const defaultRedirectMap: Record<number, string> = {
  * @param fetcher - A function that returns a promise of type `T`
  * @param redirectMap - A map of HTTP status codes to redirect routes (default fallback):
  * ```ts
- * export const defaultRedirectMap: Record<number, string> = {
+ * const defaultRedirectMap: RedirectMap = {
  *   401: '/401',
  *   404: '/404',
  *   500: '/500',
@@ -49,22 +53,22 @@ export const defaultRedirectMap: Record<number, string> = {
  * ```
  * @returns An object with `data`, `loading`, `error`, `errorStatus`, and `call`
  */
-export function fetcherApiCallback<T, Args extends unknown[]>(
+function useFetcher<T, Args extends unknown[]>(
   fetcher: Fetcher<T, Args>,
-  redirectMap: Record<number, string> = defaultRedirectMap,
+  redirectMap: RedirectMap = defaultRedirectMap,
   {
     loadingGracePeriodMs = 0,
   }: { loadingGracePeriodMs?: number } = {},
 ) {
-  const navigate = useNavigate(); // eslint-disable-line react-hooks/rules-of-hooks
-  const [data, setData] = useState<T | null>(null); // eslint-disable-line react-hooks/rules-of-hooks
-  const [error, setError] = useState<string | null>(null); // eslint-disable-line react-hooks/rules-of-hooks
-  const [errorStatus, setErrorStatus] = useState<number | null>(null); // eslint-disable-line react-hooks/rules-of-hooks
-  const [loading, setLoading] = useState(false); // eslint-disable-line react-hooks/rules-of-hooks
-  const [hasLoaded, setHasLoaded] = useState(false); // eslint-disable-line react-hooks/rules-of-hooks
-  const graceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null); // eslint-disable-line react-hooks/rules-of-hooks
+  const navigate = useNavigate();
+  const [data, setData] = useState<T | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [errorStatus, setErrorStatus] = useState<number | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [hasLoaded, setHasLoaded] = useState(false);
+  const graceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const call = useCallback( // eslint-disable-line react-hooks/rules-of-hooks
+  const call = useCallback(
     async (...params: Args) => {
       // reset error and status for incoming data
       setError(null);
@@ -86,23 +90,21 @@ export function fetcherApiCallback<T, Args extends unknown[]>(
         setData(result);
         return result;
       } catch (e: unknown) {
-        const err = e as { status?: number; message?: string };
-        const status = err.status ? err.status : 0;
-        const msg = err.message ? err.message : "";
-
-        // set and logging the error if any
+        const status = e instanceof APIError ? e.status : 0;
+        const msg = e instanceof Error ? e.message : String(e);
         setError(msg);
         setErrorStatus(status);
-        console.log(
-          `error status: ${status > 0 ? status : "unkown"}, details: ${msg}`,
+        console.error(
+          `error status: ${status > 0 ? status : "unknown"}, details: ${msg}`,
         );
 
-        // navigate to config page if the status is found
-        // otherwise passes
-        const redirectPath = redirectMap[err.status ?? 0];
-        if (redirectPath) {
-          navigate(redirectPath);
+        // Redirect to the configured error page, if any. navigate() only
+        // returns a promise under data routers; nothing to await here.
+        const redirectPath = redirectMap[status];
+        if (redirectPath !== undefined) {
+          void navigate(redirectPath);
         }
+        return undefined;
       } finally {
         // Cancel grace timer if data arrived before it fired
         if (graceTimerRef.current) {
@@ -120,3 +122,6 @@ export function fetcherApiCallback<T, Args extends unknown[]>(
 
   return { data, error, errorStatus, loading, hasLoaded, call };
 }
+
+// The exported name predates the hook naming convention; callers treat it as a hook.
+export const fetcherApiCallback = useFetcher;

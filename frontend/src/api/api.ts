@@ -10,16 +10,74 @@ export class APIError extends Error {
   }
 }
 
-export async function fetchAboutInfo(): Promise<string> {
-  const res = await fetch("/api/about");
-  if (!res.ok) {
-    throw new Error(`Failed to fetch: ${res.status}`);
+// ---------------------------------------------------------------------------
+// Network boundary. Every Flask route answers through
+// kernelboard/lib/status_code.py::make_response as `{ data, message, code }`,
+// for both success and error statuses. This is the only place that reads the
+// envelope; everything below works with typed payloads.
+// ---------------------------------------------------------------------------
+
+// Error bodies are untrusted: a proxy 502 can be HTML, a Flask error has `message`.
+async function readErrorMessage(res: Response): Promise<string> {
+  let body: unknown;
+  try {
+    body = await res.json();
+  } catch {
+    return "Unknown error";
   }
-  const r = await res.json();
-  return r.data.message;
+  if (
+    typeof body === "object" &&
+    body !== null &&
+    "message" in body &&
+    typeof body.message === "string" &&
+    body.message !== ""
+  ) {
+    return body.message;
+  }
+  return "Unknown error";
 }
 
-export interface LeaderboardDetail {
+declare global {
+  interface Window {
+    // Set by the boot script in index.html: the landing route's GETs, keyed by URL.
+    __kbPrefetch?: Map<string, Promise<Response>>;
+  }
+}
+
+// index.html starts the landing route's GETs while the bundle downloads. The first plain GET
+// of that URL adopts the in-flight response; a response body can be read once, so each entry
+// is taken exactly once and every later call fetches fresh.
+function takePrefetched(url: string): Promise<Response> | undefined {
+  const prefetched = window.__kbPrefetch?.get(url);
+  window.__kbPrefetch?.delete(url);
+  return prefetched;
+}
+
+/** Fetches `url`, throws `APIError` on non-2xx, and returns the envelope's `data`. */
+async function requestData<T>(
+  action: string,
+  url: string,
+  init?: RequestInit,
+): Promise<T> {
+  const res = await ((init === undefined ? takePrefetched(url) : undefined) ?? fetch(url, init));
+  if (!res.ok) {
+    throw new APIError(
+      `Failed to ${action}: ${await readErrorMessage(res)}`,
+      res.status,
+    );
+  }
+  // The one trusted cast: success payloads are typed by the backend contract
+  // (kernelboard/api/*.py), which the types in this file mirror. We don't
+  // runtime-validate them.
+  const body = (await res.json()) as { data: T };
+  return body.data;
+}
+
+// ---------------------------------------------------------------------------
+// Payload types
+// ---------------------------------------------------------------------------
+
+export type LeaderboardDetail = {
   deadline: string;
   description: string;
   name: string;
@@ -32,11 +90,14 @@ export interface LeaderboardDetail {
     Array<{
       user_id: string;
       file_name: string;
-      prev_score: number;
+      // Gap to the previous rank; null for rank 1 (leaderboard.py sets None).
+      prev_score: number | null;
       rank: number;
       score: number;
       user_name: string;
       submission_id: number;
+      submission_time: string;
+      submission_count: number;
       line_count?: number;
       validation_status?: "completed" | "failed" | null;
       validation_shapes_passed?: number | null;
@@ -47,23 +108,25 @@ export interface LeaderboardDetail {
       validation_checked_at?: string | null;
     }>
   >;
-}
+};
 
-export interface CodesResponse {
+export type CodesResponse = {
   results: Array<{
     submission_id: number;
     code: string;
   }>;
-}
+};
 
-export interface NewsPost {
+// Mirrors kernelboard/api/news.py::_to_api_news exactly.
+export type NewsPost = {
   id: string;
   title: string;
-  content: string;
-  [key: string]: unknown;
-}
+  date: string;
+  category: string;
+  markdown: string;
+};
 
-export interface LeaderboardSummary {
+export type LeaderboardSummary = {
   id: number;
   name: string;
   visibility?: string;
@@ -71,14 +134,14 @@ export interface LeaderboardSummary {
   gpu_types: string[];
   priority_gpu_type: string;
   top_users: Array<{ rank: number; score: number; user_name: string }> | null;
-}
+};
 
-export interface LeaderboardSummariesResponse {
+export type LeaderboardSummariesResponse = {
   leaderboards: LeaderboardSummary[];
   now: string;
-}
+};
 
-export interface UserSubmissionsResponse {
+export type UserSubmissionsResponse = {
   items: Array<{
     submission_id: number;
     file_name?: string | null;
@@ -97,28 +160,83 @@ export interface UserSubmissionsResponse {
   }>;
   total: number;
   limit: number;
-}
+};
+
+export type DiscordEvent = {
+  id: string;
+  name: string;
+  description: string;
+  scheduled_start_time: string;
+  scheduled_end_time?: string;
+  event_url: string;
+};
+
+type CustomTrendDataPoint = {
+  score: string;
+  submission_id: number;
+  submission_time: string;
+  gpu_type: string;
+  user_id?: string;
+  user_name?: string;
+  model?: string;
+};
+
+// gpuType -> model -> points
+type CustomTrendTimeSeries = Record<
+  string,
+  Record<string, CustomTrendDataPoint[]>
+>;
+
+export type CustomTrendResponse = {
+  leaderboard_id: number;
+  time_series: CustomTrendTimeSeries;
+};
+
+type FastestTrendDataPoint = {
+  score: number;
+  submission_id: number;
+  submission_time: string;
+  gpu_type: string;
+  user_id: string | null;
+  user_name: string;
+};
+
+// gpuType -> fastest-so-far points
+type FastestTrendTimeSeries = Record<
+  string,
+  { fastest: FastestTrendDataPoint[] }
+>;
+
+export type FastestTrendResponse = {
+  leaderboard_id: number;
+  time_series: FastestTrendTimeSeries;
+};
+
+export type UserTrendResponse = {
+  leaderboard_id: number;
+  user_ids: string[];
+  time_series: CustomTrendTimeSeries;
+};
+
+export type UserSearchResult = {
+  user_id: string;
+  username: string;
+};
+
+export type SearchUsersResponse = {
+  leaderboard_id: number;
+  users: UserSearchResult[];
+};
+
+// ---------------------------------------------------------------------------
+// Endpoints
+// ---------------------------------------------------------------------------
 
 export async function fetchLeaderBoard(id: string): Promise<LeaderboardDetail> {
-  const start = performance.now();
-  const res = await fetch(`/api/leaderboard/${id}`);
-  const fetchTime = performance.now() - start;
-
-  const parseStart = performance.now();
-  if (!res.ok) {
-    const json = await res.json();
-    const message = json?.message || "Unknown error";
-    throw new APIError(`Failed to fetch leaderboard: ${message}`, res.status);
-  }
-  const r = await res.json();
-  const parseTime = performance.now() - parseStart;
-
-  const totalTime = performance.now() - start;
-  console.log(
-    `[Perf] fetchLeaderBoard id=${id} | fetch=${fetchTime.toFixed(2)}ms | parse=${parseTime.toFixed(2)}ms | total=${totalTime.toFixed(2)}ms`,
+  const data = await requestData<LeaderboardDetail>(
+    "fetch leaderboard",
+    `/api/leaderboard/${id}`,
   );
-
-  const data: LeaderboardDetail = r.data;
   return {
     ...data,
     gpu_types: [...data.gpu_types].sort(compareGpuTypes),
@@ -129,11 +247,11 @@ export async function fetchLeaderBoard(id: string): Promise<LeaderboardDetail> {
   };
 }
 
-export async function fetchCodes(
+export function fetchCodes(
   leaderboardId: number | string,
   submissionIds: (number | string)[],
 ): Promise<CodesResponse> {
-  const res = await fetch("/api/codes", {
+  return requestData<CodesResponse>("fetch codes", "/api/codes", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -143,65 +261,29 @@ export async function fetchCodes(
       submission_ids: submissionIds,
     }),
   });
-
-  if (!res.ok) {
-    const json = await res.json();
-    const message = json?.message || "Unknown error";
-    throw new APIError(`Failed to fetch news contents: ${message}`, res.status);
-  }
-  const r = await res.json();
-  return r.data;
 }
 
-export async function fetchAllNews(): Promise<NewsPost[]> {
-  const res = await fetch("/api/news");
-  if (!res.ok) {
-    const json = await res.json();
-    const message = json?.message || "Unknown error";
-    throw new APIError(`Failed to fetch news contents: ${message}`, res.status);
-  }
-  const r = await res.json();
-  return r.data;
+export function fetchAllNews(): Promise<NewsPost[]> {
+  return requestData<NewsPost[]>("fetch news contents", "/api/news");
 }
 
 export async function fetchLeaderboardSummaries(
   useBeta: boolean = false,
   forceRefreshCache: boolean = false,
 ): Promise<LeaderboardSummariesResponse> {
-  const start = performance.now();
-
-  // Build URL with query params
   const params = new URLSearchParams();
   if (useBeta) params.append("use_beta", "");
   if (forceRefreshCache) params.append("force_refresh_cache", "");
-
   const queryString = params.toString();
-  const url = queryString
-    ? `/api/leaderboard-summaries?${queryString}`
-    : "/api/leaderboard-summaries";
+  const url =
+    queryString === ""
+      ? "/api/leaderboard-summaries"
+      : `/api/leaderboard-summaries?${queryString}`;
 
-  const res = await fetch(url);
-  const fetchTime = performance.now() - start;
-
-  const parseStart = performance.now();
-  if (!res.ok) {
-    const json = await res.json();
-    const message = json?.message || "Unknown error";
-    throw new APIError(
-      `Failed to fetch leaderboard summaries: ${message}`,
-      res.status,
-    );
-  }
-  const r = await res.json();
-  const parseTime = performance.now() - parseStart;
-
-  const totalTime = performance.now() - start;
-  const version = useBeta ? "beta" : "original";
-  console.log(
-    `[Perf] fetchLeaderboardSummaries (${version}| ${forceRefreshCache})( | fetch=${fetchTime.toFixed(2)}ms | parse=${parseTime.toFixed(2)}ms | total=${totalTime.toFixed(2)}ms`,
+  const data = await requestData<LeaderboardSummariesResponse>(
+    "fetch leaderboard summaries",
+    url,
   );
-
-  const data: LeaderboardSummariesResponse = r.data;
   return {
     ...data,
     leaderboards: data.leaderboards.map((leaderboard) => ({
@@ -211,316 +293,73 @@ export async function fetchLeaderboardSummaries(
   };
 }
 
-export async function getMe(): Promise<User> {
-  const res = await fetch("/api/me");
-  if (!res.ok) {
-    const json = await res.json();
-    const message = json?.message || "Unknown error";
-    throw new APIError(`Failed to fetch news contents: ${message}`, res.status);
-  }
-  const r = await res.json();
-  return r.data;
+export function getMe(): Promise<User> {
+  return requestData<User>("fetch user", "/api/me");
 }
 
 export async function logout(): Promise<void> {
-  const res = await fetch("/api/logout");
-  if (!res.ok) {
-    const json = await res.json();
-    const message = json?.message || "Unknown error";
-    throw new APIError(`Failed to fetch news contents: ${message}`, res.status);
-  }
-  await res.json();
+  await requestData<null>("log out", "/api/logout");
 }
 
-export async function submitFile(form: FormData) {
-  const resp = await fetch("/api/submission", {
-    method: "POST",
-    body: form,
-  });
-
-  const text = await resp.text();
-  let data: Record<string, unknown>;
-  try {
-    data = JSON.parse(text);
-  } catch {
-    data = { raw: text };
-  }
-
-  if (!resp.ok) {
-    const msg = (data?.detail as string) || (data?.message as string) || "Submission failed";
-    throw new Error(msg);
-  }
-
-  return data; // e.g. { submission_id, message, ... }
-}
-
-export async function fetchUserSubmissions(
+// The server scopes submissions to the session user; there is no user id parameter.
+export function fetchUserSubmissions(
   leaderboardId: number | string,
-  userId: number | string,
   page: number = 1,
   pageSize: number = 10,
 ): Promise<UserSubmissionsResponse> {
   const offset = (page - 1) * pageSize;
-  const res = await fetch(
+  return requestData<UserSubmissionsResponse>(
+    "fetch submissions",
     `/api/submissions?leaderboard_id=${leaderboardId}&offset=${offset}&limit=${pageSize}`,
   );
-  if (!res.ok) {
-    let message = "Unknown error";
-    try {
-      const json = await res.json();
-      message = json?.detail || json?.message || message;
-    } catch {
-      /* ignore */
-    }
-    throw new APIError(`Failed to fetch submissions: ${message}`, res.status);
-  }
-  const r = await res.json();
-  return r.data;
 }
 
-export interface DiscordEvent {
-  id: string;
-  name: string;
-  description: string;
-  scheduled_start_time: string;
-  scheduled_end_time?: string;
-  event_url: string;
+export function fetchEvents(): Promise<DiscordEvent[]> {
+  return requestData<DiscordEvent[]>("fetch events", "/api/events");
 }
 
-export async function fetchEvents(): Promise<DiscordEvent[]> {
-  const res = await fetch("/api/events");
-  if (!res.ok) {
-    const json = await res.json();
-    const message = json?.message || "Unknown error";
-    throw new APIError(`Failed to fetch events: ${message}`, res.status);
-  }
-  const r = await res.json();
-  return r.data;
+export function fetchCustomTrend(
+  leaderboardId: string,
+): Promise<CustomTrendResponse> {
+  return requestData<CustomTrendResponse>(
+    "fetch custom trend",
+    `/api/leaderboard/${leaderboardId}/custom_trend`,
+  );
 }
 
-export interface CustomTrendDataPoint {
-  score: string;
-  submission_id: number;
-  submission_time: string;
-  gpu_type: string;
-  user_id?: string;
-  user_name?: string;
-  model?: string;
-}
-
-export interface CustomTrendTimeSeries {
-  [gpuType: string]: {
-    [model: string]: CustomTrendDataPoint[];
-  };
-}
-
-export interface CustomTrendResponse {
-  leaderboard_id: number;
-  time_series: CustomTrendTimeSeries;
-}
-
-export async function fetchCustomTrend(leaderboardId: string): Promise<CustomTrendResponse> {
-  const res = await fetch(`/api/leaderboard/${leaderboardId}/custom_trend`);
-  if (!res.ok) {
-    const json = await res.json();
-    const message = json?.message || "Unknown error";
-    throw new APIError(`Failed to fetch custom trend: ${message}`, res.status);
-  }
-  const r = await res.json();
-  return r.data;
-}
-
-export interface FastestTrendDataPoint {
-  score: number;
-  submission_id: number;
-  submission_time: string;
-  gpu_type: string;
-  user_id: string | null;
-  user_name: string;
-}
-
-export interface FastestTrendTimeSeries {
-  [gpuType: string]: {
-    fastest: FastestTrendDataPoint[];
-  };
-}
-
-export interface FastestTrendResponse {
-  leaderboard_id: number;
-  time_series: FastestTrendTimeSeries;
-}
-
-export async function fetchFastestTrend(leaderboardId: string): Promise<FastestTrendResponse> {
-  const res = await fetch(`/api/leaderboard/${leaderboardId}/fastest_trend`);
-  if (!res.ok) {
-    const json = await res.json();
-    const message = json?.message || "Unknown error";
-    throw new APIError(`Failed to fetch fastest trend: ${message}`, res.status);
-  }
-  const r = await res.json();
-  return r.data;
-}
-
-export interface UserTrendResponse {
-  leaderboard_id: number;
-  user_ids: string[];
-  time_series: CustomTrendTimeSeries;
+export function fetchFastestTrend(
+  leaderboardId: string,
+): Promise<FastestTrendResponse> {
+  return requestData<FastestTrendResponse>(
+    "fetch fastest trend",
+    `/api/leaderboard/${leaderboardId}/fastest_trend`,
+  );
 }
 
 export async function fetchUserTrend(
   leaderboardId: string,
-  userIds: string[]
+  userIds: string[],
 ): Promise<UserTrendResponse> {
-  if (!userIds || userIds.length === 0) {
+  if (userIds.length === 0) {
     throw new Error("At least one user ID is required");
   }
-  const url = `/api/leaderboard/${leaderboardId}/user_trend?user_id=${userIds.join(",")}`;
-  const res = await fetch(url);
-  if (!res.ok) {
-    const json = await res.json();
-    const message = json?.message || "Unknown error";
-    throw new APIError(`Failed to fetch user trend: ${message}`, res.status);
-  }
-  const r = await res.json();
-  return r.data;
+  return requestData<UserTrendResponse>(
+    "fetch user trend",
+    `/api/leaderboard/${leaderboardId}/user_trend?user_id=${userIds.join(",")}`,
+  );
 }
 
-export interface UserSearchResult {
-  user_id: string;
-  username: string;
-}
-
-export interface SearchUsersResponse {
-  leaderboard_id: number;
-  users: UserSearchResult[];
-}
-
-export async function searchUsers(
+export function searchUsers(
   leaderboardId: string,
   query: string = "",
-  limit?: number
+  limit?: number,
 ): Promise<SearchUsersResponse> {
   const params = new URLSearchParams();
-  if (query) params.set("q", query);
-  if (limit) params.set("limit", limit.toString());
-
-  const url = `/api/leaderboard/${leaderboardId}/users?${params.toString()}`;
-  const res = await fetch(url);
-  if (!res.ok) {
-    const json = await res.json();
-    const message = json?.message || "Unknown error";
-    throw new APIError(`Failed to search users: ${message}`, res.status);
-  }
-  const r = await res.json();
-  return r.data;
-}
-
-export interface SubmitCodeResponse {
-  sub_id: number;
-}
-
-export async function submitCode(
-  leaderboardId: string,
-  leaderboardName: string,
-  gpuType: string,
-  mode: string,
-  code: string,
-  fileName: string = "submission.py"
-): Promise<SubmitCodeResponse> {
-  const blob = new Blob([code], { type: "text/plain" });
-  const file = new File([blob], fileName, { type: "text/x-python" });
-
-  const form = new FormData();
-  form.set("leaderboard_id", leaderboardId);
-  form.set("leaderboard", leaderboardName);
-  form.set("gpu_type", gpuType);
-  form.set("submission_mode", mode);
-  form.set("file", file, fileName);
-
-  let resp: Response;
-  try {
-    resp = await fetch("/api/submission", {
-      method: "POST",
-      body: form,
-    });
-  } catch (_err) {
-    throw new Error("Network error: Unable to connect to server");
-  }
-
-  const text = await resp.text();
-  if (!text) {
-    throw new Error("Server returned empty response. The submission service may be unavailable.");
-  }
-
-  let payload: Record<string, unknown>;
-  try {
-    payload = JSON.parse(text) as Record<string, unknown>;
-  } catch {
-    throw new Error(`Server error: ${text.slice(0, 200)}`);
-  }
-
-  const payloadData = payload?.data as Record<string, unknown> | undefined;
-
-  if (!resp.ok) {
-    const msg =
-      (payload?.message != null
-        ? typeof payload.message === "string"
-          ? payload.message
-          : JSON.stringify(payload.message)
-        : null) ||
-      (payloadData?.detail != null
-        ? typeof payloadData.detail === "string"
-          ? payloadData.detail
-          : JSON.stringify(payloadData.detail)
-        : null) ||
-      "Submission failed";
-    throw new Error(msg);
-  }
-
-  const details = payloadData?.details as Record<string, unknown> | undefined;
-  const sub_id = (details?.id as number) || 0;
-  console.log("Submission successful with details", details);
-  return {
-    sub_id
-  };
-}
-
-export interface SubmissionStatusResponse {
-  submission_id: number;
-  status: string | null;
-  submission_done: boolean;
-  file_name?: string | null;
-  submitted_at?: string;
-  error?: string | null;
-  last_heartbeat?: string | null;
-  job_created_at?: string | null;
-  runs?: Array<{
-    start_time: string;
-    end_time: string | null;
-    mode: string;
-    passed: boolean;
-    score: number | null;
-    meta: Record<string, unknown> | null;
-    report: Record<string, unknown> | null;
-  }>;
-}
-
-export async function fetchSubmissionStatus(
-  leaderboardId: number | string,
-  submissionId: number
-): Promise<SubmissionStatusResponse | null> {
-  const res = await fetch(
-    `/api/submissions?leaderboard_id=${leaderboardId}&offset=0&limit=100`
+  // '' is the "no filter" state; the server lists all users then.
+  if (query !== "") params.set("q", query);
+  if (limit !== undefined) params.set("limit", limit.toString());
+  return requestData<SearchUsersResponse>(
+    "search users",
+    `/api/leaderboard/${leaderboardId}/users?${params.toString()}`,
   );
-  if (!res.ok) {
-    const json = await res.json();
-    const message = json?.message || "Unknown error";
-    throw new APIError(`Failed to fetch submission status: ${message}`, res.status);
-  }
-  const r = await res.json();
-  const items = r.data?.items || [];
-  const submission = items.find(
-    (item: SubmissionStatusResponse) => item.submission_id === submissionId
-  );
-  return submission || null;
 }

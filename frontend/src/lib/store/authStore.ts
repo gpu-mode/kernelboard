@@ -2,6 +2,8 @@ import { create } from "zustand";
 import type { User } from "../types/user";
 import { getMe, logout } from "../../api/api";
 
+type LogoutResult = { ok: true } | { ok: false; error: string };
+
 type AuthState = {
   me: User | null;
   loading: boolean;
@@ -9,7 +11,7 @@ type AuthState = {
   inFlight: boolean;
   setMe: (me: User | null) => void;
   fetchMe: () => Promise<void>;
-  logoutAndRefresh: () => Promise<{ ok: boolean; error?: unknown }>;
+  logoutAndRefresh: () => Promise<LogoutResult>;
 };
 
 export const useAuthStore = create<AuthState>((set, get) => ({
@@ -49,7 +51,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       await get().fetchMe();
       return { ok: true };
     } catch (e: unknown) {
-      return { ok: false, error: e };
+      return {
+        ok: false,
+        error: e instanceof Error ? e.message : "Unknown error, please try again",
+      };
     }
   },
 }));

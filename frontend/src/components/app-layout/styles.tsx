@@ -1,8 +1,12 @@
 import type { SxProps, Theme } from "@mui/material";
-import { flexRowCenter, mediumText } from "../common/styles/shared_style";
+import { alpha } from "@mui/material/styles";
+
+// The navbar is fixed, so the page content is offset by exactly this much.
+export const NAV_HEIGHT = 56;
 
 export const appBarStyle: SxProps<Theme> = {
-  backgroundColor: "background.paper",
+  backgroundColor: (theme) => alpha(theme.palette.background.default, 0.82),
+  backdropFilter: "saturate(180%) blur(12px)",
   color: "text.primary",
   boxShadow: "none",
   borderBottom: 1,
@@ -11,15 +15,29 @@ export const appBarStyle: SxProps<Theme> = {
   maxWidth: "100vw",
 };
 
-export const brandStyle: SxProps<Theme> = {
-  ...flexRowCenter,
-  ...mediumText,
-  fontWeight: "bold",
-  ml: -2, // Negative left margin to reduce space from left edge
-  mr: {
-    xs: 2, // margin on extra-small screens
-    sm: 4, // margin on small screens
-    md: 8, // margin on medium screens
-    lg: 16, // margin on large screens
+export const navLinkStyle: SxProps<Theme> = {
+  position: "relative",
+  display: "inline-flex",
+  alignItems: "center",
+  height: NAV_HEIGHT,
+  px: { xs: 0.75, sm: 1.25 },
+  fontSize: "0.875rem",
+  fontWeight: 500,
+  whiteSpace: "nowrap",
+  color: "text.secondary",
+  transition: "color 120ms",
+  "&:hover": { color: "text.primary" },
+  "&[aria-current='page']": {
+    color: "text.primary",
+    "&::after": {
+      content: '""',
+      position: "absolute",
+      left: { xs: 6, sm: 10 },
+      right: { xs: 6, sm: 10 },
+      bottom: 0,
+      height: 2,
+      borderRadius: 1,
+      backgroundColor: "primary.main",
+    },
   },
 };

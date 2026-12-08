@@ -1,8 +1,18 @@
-/**
- * Convert name to a color using a hash.
- */
+import { elementAt } from "./array";
 
-import MurmurHash3 from "imurmurhash";
+function lowbias32(n: number): number {
+  n = Math.imul((n >>> 16) ^ n, 0x21f0aaad);
+  n = Math.imul((n >>> 15) ^ n, 0xd35a2d97);
+  return (n >>> 15) ^ n;
+}
+
+export function hashString(str: string): number {
+  let n = 0;
+  for (let i = 0; i < str.length; i++) {
+    n = lowbias32(n ^ str.charCodeAt(i));
+  }
+  return n >>> 0;
+}
 
 const colors = [
   "#FF6B6B", // coral
@@ -15,9 +25,9 @@ const colors = [
   "#F15BB5", // medium pink
   "#00BBF9", // bright blue
   "#00F5D4", // aquamarine
-];
+] as const;
 
 export function toColor(name: string): string {
-  const hash = Math.abs(MurmurHash3(name).result());
-  return colors[hash % colors.length];
+  // `%` keeps the index in range; the fallback only satisfies the checker.
+  return elementAt(colors, hashString(name) % colors.length) ?? colors[0];
 }

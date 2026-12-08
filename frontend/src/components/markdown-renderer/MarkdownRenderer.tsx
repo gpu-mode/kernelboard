@@ -1,31 +1,69 @@
-import React from "react";
-import ReactMarkdown from "react-markdown";
-import rehypeKatex from "rehype-katex";
-import rehypeRaw from "rehype-raw";
+import React, { lazy, Suspense, use } from "react";
+import ReactMarkdown, { type Options as MarkdownOptions } from "react-markdown";
 import rehypeSlug from "rehype-slug";
 import remarkGfm from "remark-gfm";
-import remarkMath from "remark-math";
 import { useTheme } from "@mui/material/styles";
-import SyntaxHighlighter from "../codeblock/syntax";
 import oneDark from "react-syntax-highlighter/dist/esm/styles/prism/one-dark";
 import oneLight from "react-syntax-highlighter/dist/esm/styles/prism/one-light";
-import "katex/dist/katex.min.css";
+
+const SyntaxHighlighter = lazy(() => import("../codeblock/syntax"));
+
+// The heavy plugins only transform syntax the content can be checked for up front, so they
+// load on demand instead of riding along with every markdown render:
+// - remark-math parses `$`/`$$` delimiters; rehype-katex also renders ```math fences.
+// - rehype-raw only acts on raw HTML nodes, which need a `<` in the source.
+// A false positive (e.g. "$10k prize") just loads the plugin; output is unchanged either way.
+function needsMath(content: string): boolean {
+  return content.includes("$") || /(?:```|~~~)[ \t]*math/.test(content);
+}
+
+function needsRaw(content: string): boolean {
+  return content.includes("<");
+}
+
+type PluggableList = NonNullable<MarkdownOptions["rehypePlugins"]>;
+
+// One promise per module so `use()` sees a stable identity across renders.
+let mathModule: Promise<typeof import("./math")> | null = null;
+let rawModule: Promise<typeof import("./raw")> | null = null;
+
+function loadMath() {
+  mathModule ??= import("./math");
+  return mathModule;
+}
+
+function loadRaw() {
+  rawModule ??= import("./raw");
+  return rawModule;
+}
+
+function extractText(node: React.ReactNode): string {
+  if (typeof node === "string" || typeof node === "number") return String(node);
+  if (Array.isArray(node)) {
+    let out = "";
+    // lib.d.ts types Array.isArray as `arg is any[]`; re-widen to the element type we know.
+    for (const child of node as React.ReactNode[]) out += extractText(child);
+    return out;
+  }
+  if (React.isValidElement<{ children?: React.ReactNode }>(node)) {
+    return extractText(node.props.children);
+  }
+  return "";
+}
 
 function HeadingWithAnchor({
   level,
   id,
   children,
   ...props
-}: {
+}: React.HTMLAttributes<HTMLHeadingElement> & {
   level: 1 | 2 | 3 | 4 | 5 | 6;
-  id?: string;
-  children?: React.ReactNode;
-  [key: string]: unknown;
 }) {
-  const Tag = `h${level}` as keyof JSX.IntrinsicElements;
+  const Tag = `h${level}` as const;
 
   const handleClick = () => {
-    if (id) {
+    // rehype-slug gives every heading an id; '' would only come from a raw-HTML heading.
+    if (id !== undefined && id !== "") {
       window.history.replaceState(null, "", `#${id}`);
     }
   };
@@ -85,10 +123,26 @@ const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
   const { align, ...styleProps } = mergedImageProps;
   const theme = useTheme();
   const syntaxTheme = theme.palette.mode === "dark" ? oneDark : oneLight;
+
+  // Start both loads before suspending on either. Suspends to the caller's boundary,
+  // the same one that used to wait for these plugins as part of this chunk.
+  const mathPending = needsMath(content) ? loadMath() : null;
+  const rawPending = needsRaw(content) ? loadRaw() : null;
+  const math = mathPending === null ? null : use(mathPending);
+  const raw = rawPending === null ? null : use(rawPending);
+
+  // Same plugin order as the always-on pipeline: raw -> slug -> katex.
+  const remarkPlugins: PluggableList = [remarkGfm];
+  const rehypePlugins: PluggableList = [];
+  if (math !== null) remarkPlugins.push(math.remarkMath);
+  if (raw !== null) rehypePlugins.push(raw.rehypeRaw);
+  rehypePlugins.push(rehypeSlug);
+  if (math !== null) rehypePlugins.push(math.rehypeKatex);
+
   return (
     <ReactMarkdown
-      remarkPlugins={[remarkGfm, remarkMath]}
-      rehypePlugins={[rehypeRaw, rehypeSlug, rehypeKatex]}
+      remarkPlugins={remarkPlugins}
+      rehypePlugins={rehypePlugins}
       components={{
         h1: ({ node: _node, children, ...props }) => (
           <HeadingWithAnchor level={1} {...props}>
@@ -149,26 +203,38 @@ const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
             </div>
           );
         },
-        code: ({ node: _node, className, children, ...props }) => {
+        code: ({ node: _node, className, children, style: _style, ref: _ref, ...props }) => {
           const langMatch = /language-(\w+)/.exec(className ?? "");
-          const code = String(children).replace(/\n$/, "");
-          const isBlock = !!langMatch || code.includes("\n");
+          // String(children) printed "[object Object]" when children contained elements.
+          const code = extractText(children).replace(/\n$/, "");
+          const isBlock = langMatch !== null || code.includes("\n");
 
           if (isBlock) {
+            const customStyle: React.CSSProperties = {
+              margin: "1rem 0",
+              borderRadius: "8px",
+              fontSize: "0.85rem",
+            };
+            // Until Prism loads, show the same box the highlighter will draw, uncolored.
+            const plain = (
+              <pre style={{ ...syntaxTheme['pre[class*="language-"]'], ...customStyle }}>
+                <code style={{ ...syntaxTheme['code[class*="language-"]'], whiteSpace: "pre-wrap" }}>
+                  {code}
+                </code>
+              </pre>
+            );
             return (
-              <SyntaxHighlighter
-                language={langMatch?.[1] ?? "text"}
-                style={syntaxTheme}
-                customStyle={{
-                  margin: "1rem 0",
-                  borderRadius: "8px",
-                  fontSize: "0.85rem",
-                }}
-                wrapLongLines
-                {...props}
-              >
-                {code}
-              </SyntaxHighlighter>
+              <Suspense fallback={plain}>
+                <SyntaxHighlighter
+                  language={langMatch?.[1] ?? "text"}
+                  style={syntaxTheme}
+                  customStyle={customStyle}
+                  wrapLongLines
+                  {...props}
+                >
+                  {code}
+                </SyntaxHighlighter>
+              </Suspense>
             );
           }
 

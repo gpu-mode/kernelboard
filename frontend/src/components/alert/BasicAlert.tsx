@@ -7,14 +7,15 @@ export default function BasicAlert({
   onClose,
 }: {
   severity?: AlertColor; // "success" | "info" | "warning" | "error"
-  title?: string;
+  title?: string | undefined;
   message: string;
   onClose?: () => void;
 }) {
   return (
     <Stack sx={{ width: "100%" }}>
-      <Alert severity={severity} onClose={onClose}>
-        {title && <AlertTitle>{title}</AlertTitle>}
+      {/* MUI shows the close button iff `onClose` is present, so omit the key rather than pass undefined. */}
+      <Alert severity={severity} {...(onClose === undefined ? {} : { onClose })}>
+        {title !== undefined && <AlertTitle>{title}</AlertTitle>}
         {message}
       </Alert>
     </Stack>

@@ -21,7 +21,7 @@ export const toDateLocal = (raw: string, timeZone?: string) => {
     timeZoneName: "short",
   };
 
-  if (timeZone) {
+  if (timeZone !== undefined) {
     options.timeZone = timeZone;
   }
 

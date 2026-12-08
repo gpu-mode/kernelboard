@@ -8,9 +8,9 @@ function SubmissionDoneCell({
   status,
 }: {
   done: boolean;
-  status?: string | null;
+  status: string | null;
 }) {
-  const v = typeof status === "string" ? status.toLowerCase() : "";
+  const v = status === null ? "" : status.toLowerCase();
   const hasErrorStatus =
     v.includes("fail") ||
     v.includes("err") ||
@@ -34,13 +34,9 @@ function SubmissionDoneCell({
     );
   }
 
-  return done ? (
+  return (
     <Tooltip title="Completed">
       <CheckCircleOutlineIcon fontSize="small" />
-    </Tooltip>
-  ) : (
-    <Tooltip title="In progress">
-      <HourglassEmptyIcon fontSize="small" />
     </Tooltip>
   );
 }

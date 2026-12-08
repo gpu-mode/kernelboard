@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import os
 import secrets
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 
 import requests
 from flask import (
@@ -21,6 +21,26 @@ from kernelboard.lib.auth_utils import ensure_user_info_with_token, get_user_inf
 from kernelboard.lib.status_code import http_success
 
 auth_bp = Blueprint("auth", __name__)
+
+def _safe_next_url(raw: str | None) -> str | None:
+    """Return `raw` only if it is a same-origin path, else None.
+
+    Browsers treat a backslash like a slash and ignore tabs/newlines in URLs, so
+    "/\\evil.com" or "/\t/evil.com" become protocol-relative ("//evil.com") once
+    followed. Normalize the way a browser would, then require a plain path.
+    """
+    if not raw:
+        return None
+    if any(ord(ch) < 0x20 or ch == "\x7f" for ch in raw):
+        return None
+    normalized = raw.replace("\\", "/")
+    if not normalized.startswith("/") or normalized.startswith("//"):
+        return None
+    parts = urlsplit(normalized)
+    if parts.scheme or parts.netloc:
+        return None
+    return normalized
+
 
 _ALLOWED_ERROR_KEYS = {
     "error",
@@ -163,7 +183,7 @@ def auth(provider: str):
     # Save CSRF state (and optional next) in session
     state = secrets.token_urlsafe(16)
     session["oauth2_state"] = state
-    next_url = request.args.get("next")
+    next_url = _safe_next_url(request.args.get("next"))
     if next_url:
         session["oauth2_next"] = next_url
 
@@ -306,7 +326,8 @@ def callback(provider: str):
     login_user(User(f"{provider}:{identity}"))
 
     # 6) Clean up and redirec
-    next_url = session.pop("oauth2_next", None)
+    # Re-check on the way out too: sessions written before this check existed may hold any URL.
+    next_url = _safe_next_url(session.pop("oauth2_next", None))
     session.pop("oauth2_state", None)
     return redirect(next_url or "/")
 

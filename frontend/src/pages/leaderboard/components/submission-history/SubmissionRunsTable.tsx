@@ -14,17 +14,11 @@ import { fmt } from "../../../../lib/utils/date";
 import { formatMicroseconds } from "../../../../lib/utils/ranking";
 import { getExitCodeMessage } from "../../../../lib/types/exit_code";
 import { ReportCell } from "./ReportCell";
+import type { UserSubmissionsResponse } from "../../../../api/api";
 
-// --- Types ---
-export type SubmissionRun = {
-  start_time: string;
-  end_time: string | null;
-  mode: string;
-  passed: boolean;
-  score: number | null;
-  meta: Record<string, unknown> | null;
-  report: Record<string, unknown> | null;
-};
+export type SubmissionRun = NonNullable<
+  UserSubmissionsResponse["items"][number]["runs"]
+>[number];
 
 // --- Child table for runs (rendered inside Collapse) ---
 export function SubmissionRunsTable({ runs }: { runs: SubmissionRun[] }) {
@@ -43,17 +37,19 @@ export function SubmissionRunsTable({ runs }: { runs: SubmissionRun[] }) {
       </TableHead>
       <TableBody>
         {runs.map((r, idx) => {
+          const exitCode = r.meta?.["exit_code"];
           const debug_info = {
-            stderr: (r.meta as Record<string, unknown>)?.stderr,
-            success: (r.meta as Record<string, unknown>)?.success,
-            exit_code: (r.meta as Record<string, unknown>)?.exit_code,
-            exit_code_info: (r.meta as Record<string, unknown>)?.exit_code
-              ? getExitCodeMessage((r.meta as Record<string, unknown>)?.exit_code as number)
-              : null,
-            duration: (r.meta as Record<string, unknown>)?.duration,
+            stderr: r.meta?.["stderr"],
+            success: r.meta?.["success"],
+            exit_code: exitCode,
+            exit_code_info:
+              typeof exitCode === "number" ? getExitCodeMessage(exitCode) : null,
+            duration: r.meta?.["duration"],
           };
 
-          const report = (r.report as Record<string, unknown>)?.log as string | undefined;
+          const rawLog = r.report?.["log"];
+          const report =
+            typeof rawLog === "string" && rawLog !== "" ? rawLog : null;
 
           return (
             <TableRow key={`${r.start_time}-${idx}`}>
@@ -69,7 +65,7 @@ export function SubmissionRunsTable({ runs }: { runs: SubmissionRun[] }) {
                 )}
               </TableCell>
               <TableCell>
-                {r.score ? formatMicroseconds(r.score) : "N/A"}
+                {r.score != null ? formatMicroseconds(r.score) : "N/A"}
               </TableCell>
               <TableCell>
                 {r.meta ? (
@@ -101,15 +97,14 @@ export function SubmissionRunsTable({ runs }: { runs: SubmissionRun[] }) {
             </TableRow>
           );
         })}
-        {!runs ||
-          (runs.length === 0 && (
-            <TableRow>
-              <TableCell colSpan={6} align="center" sx={{ opacity: 0.7 }}>
-                No runs detected, please refresh the table if submission signal
-                is not final. If this is a bug, please report it.
-              </TableCell>
-            </TableRow>
-          ))}
+        {runs.length === 0 && (
+          <TableRow>
+            <TableCell colSpan={7} align="center" sx={{ opacity: 0.7 }}>
+              No runs detected, please refresh the table if submission signal
+              is not final. If this is a bug, please report it.
+            </TableCell>
+          </TableRow>
+        )}
       </TableBody>
     </Table>
   );

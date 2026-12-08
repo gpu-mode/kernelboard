@@ -37,7 +37,7 @@ export default function AlertBar({
   return (
     <Snackbar
       open={open}
-      autoHideDuration={autoHideDuration ?? undefined}
+      autoHideDuration={autoHideDuration}
       onClose={onClose}
       anchorOrigin={anchorOrigin}
     >

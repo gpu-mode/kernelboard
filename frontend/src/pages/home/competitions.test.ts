@@ -91,8 +91,10 @@ describe("groupCompletedLeaderboards", () => {
     ]);
     expect(groupCompletedLeaderboards([...unknown].reverse())).toEqual(groups);
     expect(
-      groupCompletedLeaderboards([board(900, "renamed-challenge")])[0].id,
-    ).toBe("leaderboard-900");
+      groupCompletedLeaderboards([board(900, "renamed-challenge")]).map(
+        (group) => group.id,
+      ),
+    ).toEqual(["leaderboard-900"]);
   });
 
   it("sorts by the latest deadline chronologically and preserves member order and input data", () => {
@@ -102,13 +104,24 @@ describe("groupCompletedLeaderboards", () => {
     const input = [older, algebra, latest];
     const groups = groupCompletedLeaderboards(input);
 
-    expect(groups.map((group) => group.id)).toEqual([
-      "linear-algebra",
-      "pmpp-v2",
+    expect(groups).toMatchObject([
+      { id: "linear-algebra", leaderboards: [algebra] },
+      {
+        id: "pmpp-v2",
+        latestDeadline: latest.deadline,
+        leaderboards: [older, latest],
+      },
     ]);
-    expect(groups[1].latestDeadline).toBe(latest.deadline);
-    expect(groups[1].leaderboards).toEqual([older, latest]);
-    expect(groups[1].leaderboards[0]).toBe(older);
+    // Members are the input objects themselves (indexOf compares by identity).
+    expect(
+      groups.map((group) => [
+        group.leaderboards.indexOf(older),
+        group.leaderboards.indexOf(latest),
+      ]),
+    ).toEqual([
+      [-1, -1],
+      [0, 1],
+    ]);
     expect(input).toEqual([older, algebra, latest]);
   });
 
@@ -154,12 +167,16 @@ describe("groupCompletedLeaderboards", () => {
       board(539, "histogram_v2", "2026-01-01T00:00:00Z"),
     ]);
 
-    expect(groups.map((group) => group.id)).toEqual([
-      "pmpp-v2",
-      "leaderboard-900",
+    expect(
+      groups.map((group) => ({
+        id: group.id,
+        latestDeadline: group.latestDeadline,
+        size: group.leaderboards.length,
+      })),
+    ).toEqual([
+      { id: "pmpp-v2", latestDeadline: "2026-01-01T00:00:00Z", size: 2 },
+      { id: "leaderboard-900", latestDeadline: "invalid", size: 1 },
     ]);
-    expect(groups[0].latestDeadline).toBe("2026-01-01T00:00:00Z");
-    expect(groups[0].leaderboards).toHaveLength(2);
   });
 
   it("returns no groups for an empty archive", () => {

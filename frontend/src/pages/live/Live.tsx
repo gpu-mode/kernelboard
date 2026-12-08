@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef, useCallback } from "react";
+import { useEffect, useState, useCallback } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
   Box,
@@ -18,14 +18,25 @@ import {
   type LeaderboardSummary,
 } from "../../api/api";
 import { formatMicroseconds } from "../../lib/utils/ranking";
-import { getMedalIcon } from "../../components/common/medal";
+import { getMedalIcon } from "../../components/common/medals";
 import { isExpired } from "../../lib/date/utils";
 
 const REFRESH_INTERVAL_MS = 30_000;
 
-interface LeaderboardData {
+type LeaderboardData = {
   id: number;
   detail: LeaderboardDetail;
+};
+
+// `?ids=1,2,3`; malformed entries are dropped.
+function parseIdsParam(raw: string): number[] {
+  const ids: number[] = [];
+  for (const part of raw.split(",")) {
+    if (part === "") continue;
+    const id = Number(part);
+    if (!Number.isNaN(id)) ids.push(id);
+  }
+  return ids;
 }
 
 export default function Live() {
@@ -35,37 +46,30 @@ export default function Live() {
   const [boards, setBoards] = useState<LeaderboardData[]>([]);
   const [loading, setLoading] = useState(false);
   const [lastRefresh, setLastRefresh] = useState<Date | null>(null);
-  const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
-  // Parse selected IDs from URL
-  const idsParam = searchParams.get("ids") || "";
-  const selectedIds = idsParam
-    .split(",")
-    .filter(Boolean)
-    .map(Number)
-    .filter((n) => !isNaN(n));
+  // A missing `ids` param and an empty one both mean "nothing selected".
+  const idsParam = searchParams.get("ids") ?? "";
+  const selectedIds = parseIdsParam(idsParam);
 
   // Load summaries on mount
   useEffect(() => {
-    fetchLeaderboardSummaries()
-      .then((resp) => {
+    const load = async () => {
+      try {
+        const resp = await fetchLeaderboardSummaries();
         // Only show active (non-expired) leaderboards in picker
-        const active = resp.leaderboards.filter(
-          (lb) => !isExpired(lb.deadline),
-        );
-        setSummaries(active);
-      })
-      .catch(console.error)
-      .finally(() => setLoadingSummaries(false));
+        setSummaries(resp.leaderboards.filter((lb) => !isExpired(lb.deadline)));
+      } catch (err: unknown) {
+        console.error("Failed to fetch leaderboard summaries:", err);
+      }
+      setLoadingSummaries(false);
+    };
+    // load() handles its own failures.
+    void load();
   }, []);
 
-  // Fetch details for all selected leaderboards
+  // Fetch details for all selected leaderboards. Never rejects.
   const fetchAll = useCallback(async () => {
-    const ids = idsParam
-      .split(",")
-      .filter(Boolean)
-      .map(Number)
-      .filter((n) => !isNaN(n));
+    const ids = parseIdsParam(idsParam);
     if (ids.length === 0) {
       setBoards([]);
       return;
@@ -89,16 +93,14 @@ export default function Live() {
 
   // Fetch on selection change
   useEffect(() => {
-    fetchAll();
+    void fetchAll();
   }, [fetchAll]);
 
   // Auto-refresh
   useEffect(() => {
     if (selectedIds.length === 0) return;
-    intervalRef.current = setInterval(fetchAll, REFRESH_INTERVAL_MS);
-    return () => {
-      if (intervalRef.current) clearInterval(intervalRef.current);
-    };
+    const timer = setInterval(() => void fetchAll(), REFRESH_INTERVAL_MS);
+    return () => clearInterval(timer);
   }, [fetchAll, selectedIds.length]);
 
   const handleSelectionChange = (
@@ -106,7 +108,7 @@ export default function Live() {
     value: LeaderboardSummary[],
   ) => {
     const ids = value.map((v) => v.id).join(",");
-    setSearchParams(ids ? { ids } : {}, { replace: true });
+    setSearchParams(ids === "" ? {} : { ids }, { replace: true });
   };
 
   const selectedSummaries = summaries.filter((s) =>
@@ -135,7 +137,11 @@ export default function Live() {
         )}
         {selectedIds.length > 0 && (
           <Tooltip title="Refresh now">
-            <IconButton size="small" onClick={fetchAll} disabled={loading}>
+            <IconButton
+              size="small"
+              onClick={() => void fetchAll()}
+              disabled={loading}
+            >
               <RefreshIcon fontSize="small" />
             </IconButton>
           </Tooltip>
@@ -161,7 +167,12 @@ export default function Live() {
           value={selectedSummaries}
           onChange={handleSelectionChange}
           isOptionEqualToValue={(opt, val) => opt.id === val.id}
-          renderInput={(params) => (
+          // Autocomplete's InputLabelProps are only `{ id: `${id}-label`, htmlFor: id }`,
+          // which TextField already derives from `params.id`. Dropping them also
+          // sidesteps a MUI typing gap: they're typed as React label attributes
+          // (`className?: string | undefined`), which TextField's
+          // `className?: string` rejects under exactOptionalPropertyTypes.
+          renderInput={({ InputLabelProps: _derivedFromId, ...params }) => (
             <TextField
               {...params}
               label="Select problems"
@@ -212,8 +223,8 @@ function LeaderboardColumn({
   id: number;
   detail: LeaderboardDetail;
 }) {
-  // Show the priority GPU type rankings (first one), or all if only one
-  const gpuTypes = Object.keys(detail.rankings);
+  // fetchLeaderBoard orders rankings by GPU display order.
+  const rankings = Object.entries(detail.rankings);
 
   return (
     <Box
@@ -244,11 +255,10 @@ function LeaderboardColumn({
         </a>
       </Typography>
 
-      {gpuTypes.map((gpu) => {
-        const items = detail.rankings[gpu] || [];
+      {rankings.map(([gpu, items]) => {
         return (
           <Box key={gpu} sx={{ mb: 1.5 }}>
-            {gpuTypes.length > 1 && (
+            {rankings.length > 1 && (
               <Typography
                 variant="caption"
                 sx={{

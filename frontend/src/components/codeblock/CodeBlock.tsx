@@ -1,43 +1,52 @@
-import React, { useState, useEffect, useMemo } from "react";
+import React, { lazy, Suspense, useState, useEffect, useMemo } from "react";
 import { Box, IconButton, Tooltip, useTheme } from "@mui/material";
 import ContentCopyIcon from "@mui/icons-material/ContentCopy";
-import SyntaxHighlighter from "./syntax";
 import oneLight from "react-syntax-highlighter/dist/esm/styles/prism/one-light";
 import oneDark from "react-syntax-highlighter/dist/esm/styles/prism/one-dark";
 import { FixedSizeList } from "react-window";
 import { useContainerHeight } from "../../lib/hooks/useContainerHeight";
-import type { rendererNode } from "react-syntax-highlighter";
+import { elementAt } from "../../lib/utils/array";
+import type { createElementProps } from "react-syntax-highlighter";
+
+// Prism loads on first code render; until then the block shows the plain <pre> below.
+const SyntaxHighlighter = lazy(() => import("./syntax"));
+
+// The library's node type is declared module-private; reach it through an exported type.
+type SyntaxNode = createElementProps["node"];
 
 function renderNode(
-  node: rendererNode,
-  stylesheet: { [key: string]: React.CSSProperties },
+  node: SyntaxNode,
+  stylesheet: Record<string, React.CSSProperties>,
   useInlineStyles: boolean,
   key: React.Key,
 ): React.ReactNode {
   if (node.type === "text") return node.value;
-  if (!node.tagName) return null;
+  if (node.tagName === undefined) return null;
 
-  const classNames = node.properties?.className ?? [];
+  // Parse the library's `any[]` className once, at the boundary.
+  const classNames: string[] = [];
+  for (const c of (node.properties?.className ?? []) as unknown[]) {
+    if (typeof c === "string") classNames.push(c);
+  }
   let props: Record<string, unknown>;
   if (useInlineStyles) {
-    const nonToken = classNames.filter((c: string) => c !== "token");
+    const nonToken = classNames.filter((c) => c !== "token");
     const style: React.CSSProperties = {};
+    // Object.assign skips missing (undefined) sources, so absent classes are no-ops.
     for (const cls of nonToken) {
-      if (stylesheet[cls]) Object.assign(style, stylesheet[cls]);
+      Object.assign(style, stylesheet[cls]);
     }
     // Handle compound selectors (e.g. "keyword.control")
     if (nonToken.length >= 2) {
-      const a = nonToken.join(".");
-      if (stylesheet[a]) Object.assign(style, stylesheet[a]);
-      const b = nonToken.slice().reverse().join(".");
-      if (stylesheet[b]) Object.assign(style, stylesheet[b]);
+      Object.assign(style, stylesheet[nonToken.join(".")]);
+      Object.assign(style, stylesheet[nonToken.slice().reverse().join(".")]);
     }
     props = { key, style };
   } else {
     props = { key, className: classNames.join(" ") };
   }
 
-  const children = node.children?.map((child, i) =>
+  const children = node.children?.map((child: SyntaxNode, i: number) =>
     renderNode(child, stylesheet, useInlineStyles, `${key}-${i}`),
   );
   return React.createElement(node.tagName, props, children);
@@ -46,11 +55,10 @@ function renderNode(
 const VIRTUALIZATION_LINE_THRESHOLD = 200;
 const LINE_HEIGHT_PX = 20;
 
-interface CodeBlockProps {
+type CodeBlockProps = {
   code: string;
-  maxHeight?: number | string;
   bordered?: boolean;
-}
+};
 
 const styles = {
   container: {
@@ -95,10 +103,13 @@ export default React.memo(function CodeBlock({ code, bordered = false }: CodeBlo
   const shouldVirtualize = canVirtualize && containerHeight > 0;
 
   const handleCopy = () => {
-    navigator.clipboard.writeText(code).then(() => {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
-    });
+    navigator.clipboard.writeText(code).then(
+      () => {
+        setCopied(true);
+        setTimeout(() => setCopied(false), 1500);
+      },
+      (err: unknown) => console.error("Copy failed:", err),
+    );
   };
 
   const virtualizedRenderer = useMemo(() => {
@@ -109,8 +120,8 @@ export default React.memo(function CodeBlock({ code, bordered = false }: CodeBlo
       stylesheet,
       useInlineStyles,
     }: {
-      rows: rendererNode[];
-      stylesheet: { [key: string]: React.CSSProperties };
+      rows: SyntaxNode[];
+      stylesheet: Record<string, React.CSSProperties>;
       useInlineStyles: boolean;
     }): React.ReactNode => (
       <FixedSizeList
@@ -126,27 +137,42 @@ export default React.memo(function CodeBlock({ code, bordered = false }: CodeBlo
         }: {
           index: number;
           style: React.CSSProperties;
-        }) => (
-          <div
-            style={{
-              ...style,
-              top: ((style.top as number) || 0) + 12,
-              lineHeight: `${LINE_HEIGHT_PX}px`,
-              whiteSpace: "pre",
-              padding: "0 12px",
-            }}
-          >
-            {renderNode(
-              rows[index],
-              stylesheet,
-              useInlineStyles,
-              `line-${index}`,
-            )}
-          </div>
-        )}
+        }) => {
+          // react-window only asks for indices in [0, itemCount), so a missing row is a library bug.
+          const row = elementAt(rows, index);
+          if (row === undefined) throw new Error(`virtualized row ${index} out of range`);
+          return (
+            <div
+              style={{
+                ...style,
+                top: (typeof style.top === "number" ? style.top : 0) + 12,
+                lineHeight: `${LINE_HEIGHT_PX}px`,
+                whiteSpace: "pre",
+                padding: "0 12px",
+              }}
+            >
+              {renderNode(row, stylesheet, useInlineStyles, `line-${index}`)}
+            </div>
+          );
+        }}
       </FixedSizeList>
     );
   }, [shouldVirtualize, containerHeight]);
+
+  const plain = (
+    <pre
+      style={{
+        margin: 0,
+        padding: 12,
+        fontSize: "0.85rem",
+        fontFamily: "monospace",
+        whiteSpace: "pre-wrap",
+        wordBreak: "break-word",
+      }}
+    >
+      {code}
+    </pre>
+  );
 
   return (
     <Box
@@ -172,7 +198,7 @@ export default React.memo(function CodeBlock({ code, bordered = false }: CodeBlo
 
       {/* Scrollable Code with Syntax Highlighting */}
       <Box
-        ref={canVirtualize ? containerRef : undefined}
+        {...(canVirtualize && { ref: containerRef })}
         sx={{
           flex: 1,
           minHeight: 0,
@@ -197,37 +223,30 @@ export default React.memo(function CodeBlock({ code, bordered = false }: CodeBlo
         }}
       >
         {highlighted && (!canVirtualize || shouldVirtualize) ? (
-          <SyntaxHighlighter
-            language="python"
-            style={syntaxTheme}
-            customStyle={{
-              margin: 0,
-              padding: shouldVirtualize ? 0 : 12,
-              fontSize: "0.85rem",
-              fontFamily: "monospace",
-              background: "transparent",
-            }}
-            wrapLines={shouldVirtualize ? true : undefined}
-            wrapLongLines={!shouldVirtualize}
-            renderer={virtualizedRenderer}
-            PreTag={shouldVirtualize ? "div" : "pre"}
-            CodeTag={shouldVirtualize ? "div" : "code"}
-          >
-            {code}
-          </SyntaxHighlighter>
+          <Suspense fallback={plain}>
+            <SyntaxHighlighter
+              language="python"
+              style={syntaxTheme}
+              customStyle={{
+                margin: 0,
+                padding: shouldVirtualize ? 0 : 12,
+                fontSize: "0.85rem",
+                fontFamily: "monospace",
+                background: "transparent",
+              }}
+              wrapLines={shouldVirtualize}
+              wrapLongLines={!shouldVirtualize}
+              {...(virtualizedRenderer !== undefined && {
+                renderer: virtualizedRenderer,
+              })}
+              PreTag={shouldVirtualize ? "div" : "pre"}
+              CodeTag={shouldVirtualize ? "div" : "code"}
+            >
+              {code}
+            </SyntaxHighlighter>
+          </Suspense>
         ) : (
-          <pre
-            style={{
-              margin: 0,
-              padding: 12,
-              fontSize: "0.85rem",
-              fontFamily: "monospace",
-              whiteSpace: "pre-wrap",
-              wordBreak: "break-word",
-            }}
-          >
-            {code}
-          </pre>
+          plain
         )}
       </Box>
     </Box>
