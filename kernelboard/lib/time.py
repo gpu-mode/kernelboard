@@ -28,12 +28,3 @@ def _to_time_left(deadline: str | datetime, now: datetime) -> str | None:
     day_label = "day" if days == 1 else "days"
     hour_label = "hour" if hours == 1 else "hours"
     return f"{days} {day_label} {hours} {hour_label} remaining"
-
-def format_datetime(dt: datetime | str) -> str:
-    """
-    Common formatting for datetime objects.
-    """
-    if isinstance(dt, str):
-        dt = datetime.fromisoformat(dt)
-
-    return dt.strftime("%Y-%m-%d %H:%M UTC")

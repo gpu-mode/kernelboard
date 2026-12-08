@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 
-from kernelboard.lib.time import _to_time_left, format_datetime, to_time_left
+from kernelboard.lib.time import _to_time_left, to_time_left
 
 
 def test_to_time_left():
@@ -36,11 +36,3 @@ def test_to_time_left():
     assert to_time_left("1970-01-01 00:00:00+00:00") == "ended"
 
     assert to_time_left("gibberish") is None
-
-
-def test_format_datetime():
-    assert (
-        format_datetime(datetime(2025, 3, 24, 12, 0, 0))
-        == "2025-03-24 12:00 UTC"
-    )
-    assert format_datetime("2025-03-24T12:00:00Z") == "2025-03-24 12:00 UTC"
