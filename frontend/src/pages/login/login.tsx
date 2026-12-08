@@ -27,9 +27,18 @@ const providers = [
  * only same-origin app paths are honored ("/x", not "//evil.com" or
  * "https://evil.com"). Anything else returns home.
  */
+// Same-origin only. Let the URL parser decide instead of matching prefixes: browsers
+// treat "/\\evil.com", "/\tevil.com" etc. as protocol-relative, which prefix checks miss.
 function parseReturnTo(raw: string | null): string {
-  if (raw === null || !raw.startsWith("/") || raw.startsWith("//")) return "/";
-  return raw;
+  if (raw === null || !raw.startsWith("/")) return "/";
+  let url: URL;
+  try {
+    url = new URL(raw, window.location.origin);
+  } catch {
+    return "/";
+  }
+  if (url.origin !== window.location.origin) return "/";
+  return url.pathname + url.search + url.hash;
 }
 
 /** OAuth callbacks redirect back here with `?error=<code>&message=<detail>`. */

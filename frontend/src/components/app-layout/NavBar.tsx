@@ -1,19 +1,20 @@
-// components/NavBar.tsx
-import { AppBar, Toolbar, Link, Box, IconButton, Tooltip } from "@mui/material";
+import { AppBar, Toolbar, Link, Box, IconButton } from "@mui/material";
 import LightModeIcon from "@mui/icons-material/LightMode";
 import DarkModeIcon from "@mui/icons-material/DarkMode";
 import SettingsBrightnessIcon from "@mui/icons-material/SettingsBrightness";
 import { useTheme } from "@mui/material/styles";
-import {
-  flexRowCenter,
-  flexRowCenterMediumGap,
-  mediumText,
-} from "../common/styles/shared_style";
-import { appBarStyle, brandStyle } from "./styles";
+import { Link as RouterLink, NavLink } from "react-router-dom";
+import { appBarStyle, NAV_HEIGHT, navLinkStyle } from "./styles";
 import { ConstrainedContainer } from "./ConstrainedContainer";
 import NavUserProfile from "./NavUserProfile";
 import { useThemeStore } from "../../lib/store/themeStore";
-import { Link as RouterLink } from "react-router-dom";
+
+// In-app routes only; they navigate through the router without a reload.
+const links: { label: string; href: string }[] = [
+  { label: "News", href: "/news" },
+  { label: "Events", href: "/events" },
+  { label: "Projects", href: "/working-groups" },
+];
 
 export default function NavBar() {
   const mode = useThemeStore((s) => s.mode);
@@ -33,11 +34,11 @@ export default function NavBar() {
 
   const modeIcon =
     mode === "light" ? (
-      <LightModeIcon />
+      <LightModeIcon fontSize="small" />
     ) : mode === "dark" ? (
-      <DarkModeIcon />
+      <DarkModeIcon fontSize="small" />
     ) : (
-      <SettingsBrightnessIcon />
+      <SettingsBrightnessIcon fontSize="small" />
     );
 
   const modeLabel =
@@ -47,50 +48,53 @@ export default function NavBar() {
         ? "Switch to system preference"
         : "Switch to light mode";
 
-  // In-app routes only; they navigate through the router without a reload.
-  const links: { label: string; href: string }[] = [
-    { label: "News", href: "/news" },
-    { label: "Events", href: "/events" },
-    { label: "Projects", href: "/working-groups" },
-  ];
-
-  const Brand = () => (
-    <Box sx={brandStyle}>
-      <Link component={RouterLink} to="/" underline="none" color="inherit">
-        <Box sx={{ ...flexRowCenter }}>
-          <Box
-            component="img"
-            src={logoSrc}
-            alt="GPU MODE"
-            sx={{
-              height: { xs: 24, sm: 32 },
-              maxWidth: "100%",
-            }}
-          />
-        </Box>
-      </Link>
-    </Box>
-  );
-
   return (
     <AppBar position="fixed" sx={appBarStyle}>
       <ConstrainedContainer>
-        <Toolbar sx={{ px: 0, gap: 2, overflowX: "auto" }}>
-          {/* Left: Brand */}
-          <Brand />
+        <Toolbar
+          variant="dense"
+          disableGutters
+          sx={{ minHeight: NAV_HEIGHT, gap: { xs: 1, sm: 2 } }}
+        >
+          <Link
+            component={RouterLink}
+            to="/"
+            underline="none"
+            color="inherit"
+            sx={{
+              display: "flex",
+              alignItems: "center",
+              flexShrink: 0,
+              mr: { xs: 0.5, sm: 2 },
+            }}
+          >
+            <Box
+              component="img"
+              src={logoSrc}
+              alt="GPU MODE"
+              sx={{ height: { xs: 24, sm: 28 }, display: "block" }}
+            />
+          </Link>
 
-          {/* Middle: Links */}
-          <Box sx={{ ...flexRowCenterMediumGap, ml: 3, flexShrink: 0 }}>
+          <Box
+            component="nav"
+            aria-label="Main"
+            sx={{
+              display: "flex",
+              alignItems: "center",
+              minWidth: 0,
+              overflowX: "auto",
+            }}
+          >
             {links.map(({ label, href }) => (
               <Link
                 key={label}
-                component={RouterLink}
+                component={NavLink}
                 to={href}
                 underline="none"
-                color="inherit"
-                sx={{ whiteSpace: "nowrap" }}
+                sx={navLinkStyle}
               >
-                <Box sx={{ ...flexRowCenter, ...mediumText }}>{label}</Box>
+                {label}
               </Link>
             ))}
           </Box>
@@ -101,14 +105,21 @@ export default function NavBar() {
               flexShrink: 0,
               display: "flex",
               alignItems: "center",
-              gap: 1,
+              gap: 0.5,
             }}
           >
-            <Tooltip title={modeLabel}>
-              <IconButton onClick={cycleMode} color="inherit" size="small">
-                {modeIcon}
-              </IconButton>
-            </Tooltip>
+            <IconButton
+              onClick={cycleMode}
+              title={modeLabel}
+              size="small"
+              aria-label={modeLabel}
+              sx={{
+                color: "text.secondary",
+                "&:hover": { color: "text.primary" },
+              }}
+            >
+              {modeIcon}
+            </IconButton>
             <NavUserProfile />
           </Box>
         </Toolbar>

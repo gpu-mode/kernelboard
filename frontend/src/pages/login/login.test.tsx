@@ -86,7 +86,7 @@ describe("<Login />", () => {
   });
 
   it("ignores off-site returnTo values", () => {
-    for (const returnTo of ["https://evil.com", "//evil.com/x", "evil"]) {
+    for (const returnTo of ["https://evil.com", "//evil.com/x", "evil", "/\\evil.com", "/\\/evil.com", "/\t/evil.com"]) {
       const { unmount } = renderLogin(
         `/login?returnTo=${encodeURIComponent(returnTo)}`,
       );

@@ -156,3 +156,28 @@ test("parses single, batched and toolbox dataZoom payloads; ignores unknown comp
   ]);
   expect(parseDataZoomEvent(null)).toEqual([]);
 });
+
+
+test("lines drawn together never share a color, and fastest stays gold", () => {
+  const many: TrendLine[] = [];
+  for (const id of ["Alice", "Bob", "Charlie", "Dave", "Eve", "Frank", "Grace", "Heidi", "Ivan"]) {
+    many.push(line(id, [[0, 0.004], [3, 0.002]]));
+  }
+  const fastestPoints = LINES[0]?.points;
+  if (fastestPoints === undefined) throw new Error("fixture");
+  many.splice(2, 0, { source: { kind: "fastest" }, name: "fastest", points: fastestPoints });
+  const option = buildTrendChartOption(buildSeries(many, "all"), {
+    gpuType: "H100", zoom: NO_ZOOM, legend: {}, clip: false, isDark: true,
+  });
+  const series = Array.isArray(option.series) ? option.series : [];
+  const userColors: unknown[] = [];
+  let fastestColor: unknown = null;
+  for (const s of series) {
+    const color = "lineStyle" in s ? s.lineStyle.color : undefined;
+    if (s.name === "fastest") fastestColor = color;
+    else userColors.push(color);
+  }
+  expect(userColors).toHaveLength(9);
+  expect(new Set(userColors).size).toBe(9);
+  expect(fastestColor).toBe("#FFD700");
+});

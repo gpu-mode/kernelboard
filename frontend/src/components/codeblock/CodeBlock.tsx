@@ -1,13 +1,15 @@
-import React, { useState, useEffect, useMemo } from "react";
+import React, { lazy, Suspense, useState, useEffect, useMemo } from "react";
 import { Box, IconButton, Tooltip, useTheme } from "@mui/material";
 import ContentCopyIcon from "@mui/icons-material/ContentCopy";
-import SyntaxHighlighter from "./syntax";
 import oneLight from "react-syntax-highlighter/dist/esm/styles/prism/one-light";
 import oneDark from "react-syntax-highlighter/dist/esm/styles/prism/one-dark";
 import { FixedSizeList } from "react-window";
 import { useContainerHeight } from "../../lib/hooks/useContainerHeight";
 import { elementAt } from "../../lib/utils/array";
 import type { createElementProps } from "react-syntax-highlighter";
+
+// Prism loads on first code render; until then the block shows the plain <pre> below.
+const SyntaxHighlighter = lazy(() => import("./syntax"));
 
 // The library's node type is declared module-private; reach it through an exported type.
 type SyntaxNode = createElementProps["node"];
@@ -157,6 +159,21 @@ export default React.memo(function CodeBlock({ code, bordered = false }: CodeBlo
     );
   }, [shouldVirtualize, containerHeight]);
 
+  const plain = (
+    <pre
+      style={{
+        margin: 0,
+        padding: 12,
+        fontSize: "0.85rem",
+        fontFamily: "monospace",
+        whiteSpace: "pre-wrap",
+        wordBreak: "break-word",
+      }}
+    >
+      {code}
+    </pre>
+  );
+
   return (
     <Box
       sx={{
@@ -206,39 +223,30 @@ export default React.memo(function CodeBlock({ code, bordered = false }: CodeBlo
         }}
       >
         {highlighted && (!canVirtualize || shouldVirtualize) ? (
-          <SyntaxHighlighter
-            language="python"
-            style={syntaxTheme}
-            customStyle={{
-              margin: 0,
-              padding: shouldVirtualize ? 0 : 12,
-              fontSize: "0.85rem",
-              fontFamily: "monospace",
-              background: "transparent",
-            }}
-            wrapLines={shouldVirtualize}
-            wrapLongLines={!shouldVirtualize}
-            {...(virtualizedRenderer !== undefined && {
-              renderer: virtualizedRenderer,
-            })}
-            PreTag={shouldVirtualize ? "div" : "pre"}
-            CodeTag={shouldVirtualize ? "div" : "code"}
-          >
-            {code}
-          </SyntaxHighlighter>
+          <Suspense fallback={plain}>
+            <SyntaxHighlighter
+              language="python"
+              style={syntaxTheme}
+              customStyle={{
+                margin: 0,
+                padding: shouldVirtualize ? 0 : 12,
+                fontSize: "0.85rem",
+                fontFamily: "monospace",
+                background: "transparent",
+              }}
+              wrapLines={shouldVirtualize}
+              wrapLongLines={!shouldVirtualize}
+              {...(virtualizedRenderer !== undefined && {
+                renderer: virtualizedRenderer,
+              })}
+              PreTag={shouldVirtualize ? "div" : "pre"}
+              CodeTag={shouldVirtualize ? "div" : "code"}
+            >
+              {code}
+            </SyntaxHighlighter>
+          </Suspense>
         ) : (
-          <pre
-            style={{
-              margin: 0,
-              padding: 12,
-              fontSize: "0.85rem",
-              fontFamily: "monospace",
-              whiteSpace: "pre-wrap",
-              wordBreak: "break-word",
-            }}
-          >
-            {code}
-          </pre>
+          plain
         )}
       </Box>
     </Box>

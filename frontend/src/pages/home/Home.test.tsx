@@ -32,10 +32,6 @@ vi.mock("../../lib/utils/ranking", () => ({
   formatMicroseconds: vi.fn(() => "123.000μs"),
 }));
 
-vi.mock("../../components/common/medal", () => ({
-  getMedalIcon: vi.fn(() => null),
-}));
-
 const mockCall = vi.fn();
 
 function RouterState({ historyControls }: { historyControls: boolean }) {

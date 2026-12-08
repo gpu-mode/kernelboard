@@ -18,7 +18,7 @@ import {
   type LeaderboardSummary,
 } from "../../api/api";
 import { formatMicroseconds } from "../../lib/utils/ranking";
-import { getMedalIcon } from "../../components/common/medal";
+import { getMedalIcon } from "../../components/common/medals";
 import { isExpired } from "../../lib/date/utils";
 
 const REFRESH_INTERVAL_MS = 30_000;

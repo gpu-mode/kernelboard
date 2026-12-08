@@ -9,11 +9,10 @@ import {
   Typography,
   Button,
 } from "@mui/material";
-import Grid from "@mui/material/Grid";
 import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { fetchLeaderBoard, type LeaderboardDetail } from "../../api/api";
 import { fetcherApiCallback } from "../../lib/hooks/useApi";
-import { isExpired, toDateLocal } from "../../lib/date/utils";
+import { isExpired, shouldHideTimeRemaining, toDateLocal } from "../../lib/date/utils";
 import RankingsList from "./components/RankingLists";
 import CodeBlock from "../../components/codeblock/CodeBlock";
 import MarkdownRenderer from "../../components/markdown-renderer/MarkdownRenderer";
@@ -29,15 +28,79 @@ import {
 } from "./components/SubmissionSidebarContext";
 import SubmissionCodeSidebar from "./components/SubmissionCodeSidebar";
 import TerminalIcon from "@mui/icons-material/Terminal";
+import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
+import { StatusLabel } from "../../components/common/StatusLabel";
+import { monoFontFamily } from "../../components/common/styles/theme";
 import FirstSubmissionDialog from "../../components/submission/FirstSubmissionDialog";
 
 const UserTrendChart = lazy(() => import("./components/UserTrendChart"));
 const DEFAULT_SIDEBAR_WIDTH = 600;
 
 export const CardTitle = styled(Typography)(() => ({
-  fontSize: "1.5rem",
-  fontWeight: "bold",
+  fontSize: "1.0625rem",
+  fontWeight: 650,
+  letterSpacing: "-0.01em",
+  marginBottom: 8,
 }));
+
+const styles = {
+  gpuList: {
+    display: "flex",
+    flexWrap: "wrap",
+    gap: 0.75,
+    listStyle: "none",
+    m: 0,
+    mt: 1.5,
+    p: 0,
+    "& > li": {
+      px: 0.875,
+      py: 0.25,
+      borderRadius: "6px",
+      border: 1,
+      borderColor: "divider",
+      fontFamily: monoFontFamily,
+      fontSize: "0.75rem",
+      color: "text.secondary",
+    },
+  },
+  // A <details> whose <summary> is a full-width row with a rotating chevron.
+  disclosure: {
+    "& > summary": {
+      display: "flex",
+      alignItems: "center",
+      gap: 1,
+      px: 2,
+      py: 1.5,
+      cursor: "pointer",
+      listStyle: "none",
+      fontWeight: 600,
+      fontSize: "0.9375rem",
+      borderRadius: "10px",
+      "&::-webkit-details-marker": { display: "none" },
+      "&:hover": { color: "text.primary", bgcolor: "action.hover" },
+    },
+    "& > summary .chevron": {
+      color: "text.secondary",
+      transform: "rotate(-90deg)",
+      transition: "transform 120ms",
+    },
+    "&[open] > summary .chevron": { transform: "none" },
+    // Nested disclosures sit inside the padded body already.
+    "& details > summary": { px: 0, py: 1, fontSize: "0.875rem", "&:hover": { bgcolor: "transparent" } },
+  },
+  benchmarkList: {
+    m: 0,
+    pl: 0,
+    listStyle: "none",
+    display: "grid",
+    gap: 0.5,
+    "& code": {
+      fontSize: "0.75rem",
+      color: "text.secondary",
+      overflowWrap: "anywhere",
+    },
+  },
+};
 
 type TabKey = "rankings" | "reference" | "submission";
 
@@ -91,7 +154,7 @@ function TabPanel(props: {
       aria-labelledby={`leaderboard-tab-${tabKey}`}
       {...other}
     >
-      {value === tabKey && <Box sx={{ pt: 2 }}>{children}</Box>}
+      {value === tabKey && <Box sx={{ pt: 3 }}>{children}</Box>}
     </div>
   );
 }
@@ -140,47 +203,51 @@ const LeaderboardContent = memo(function LeaderboardContent({
 
   const expired = isExpired(data.deadline);
 
-  const toDeadlineLocal = (raw: string) => {
-    const verb = isExpired(raw) ? "Ended" : "Ends";
-    return `${verb} ${toDateLocal(raw)}`;
-  };
+  // The status label already says "Ended"; only a live deadline needs a verb.
+  const deadlineText = expired
+    ? toDateLocal(data.deadline)
+    : `Ends ${toDateLocal(data.deadline)}`;
 
   return (
     <ConstrainedContainer>
       <Box>
-        {/* Header with title, deadline, and CLI guide */}
+        {/* Header: status and deadline, name, GPUs, and the CLI guide */}
         <Stack
+          component="header"
           direction={{ xs: "column", sm: "row" }}
           justifyContent="space-between"
-          alignItems={{ xs: "flex-start", sm: "center" }}
+          alignItems={{ xs: "flex-start", sm: "flex-end" }}
           gap={2}
-          mb={2}
+          mb={3}
         >
-          <Stack
-            direction={{ xs: "column", md: "row" }}
-            alignItems={{ xs: "flex-start", md: "baseline" }}
-            gap={1}
-            sx={{ minWidth: 0, maxWidth: "100%" }}
-          >
-            <h1 style={{ margin: 0, overflowWrap: "anywhere" }}>{data.name}</h1>
-            <Typography variant="body2" color="text.secondary">
-              {toDeadlineLocal(data.deadline)}
+          <Box sx={{ minWidth: 0, maxWidth: "100%" }}>
+            <Box sx={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 1, mb: 1.25 }}>
+              <StatusLabel status={expired ? "ended" : shouldHideTimeRemaining(data.deadline) ? "open" : "live"} />
+              <Typography variant="body2" color="text.secondary" sx={{ fontVariantNumeric: "tabular-nums" }}>
+                {deadlineText}
+              </Typography>
+            </Box>
+            <Typography
+              variant="h1"
+              component="h1"
+              sx={{ fontFamily: monoFontFamily, fontWeight: 700, letterSpacing: "-0.03em", overflowWrap: "anywhere" }}
+            >
+              {data.name}
             </Typography>
-          </Stack>
+            {data.gpu_types.length > 0 && (
+              <Box component="ul" aria-label="GPUs" sx={styles.gpuList}>
+                {data.gpu_types.map((gpu) => (
+                  <li key={gpu}>{gpu}</li>
+                ))}
+              </Box>
+            )}
+          </Box>
           {!expired && (
             <Button
-              variant="outlined"
+              variant="contained"
               startIcon={<TerminalIcon />}
               onClick={() => setIsQuickStartOpen(true)}
-              sx={{
-                borderRadius: 2,
-                px: 2,
-                py: 1,
-                fontWeight: "bold",
-                textTransform: "none",
-                flexShrink: 0,
-                maxWidth: "100%",
-              }}
+              sx={{ flexShrink: 0, maxWidth: "100%" }}
             >
               Make your first submission
             </Button>
@@ -191,32 +258,35 @@ const LeaderboardContent = memo(function LeaderboardContent({
           open={isQuickStartOpen}
           onClose={() => setIsQuickStartOpen(false)}
         />
-        <Grid marginBottom={2}>
-          <Card>
-            <CardContent>
-              <details>
-                <summary style={{ cursor: "pointer", fontWeight: "bold", fontSize: "1.5rem" }}>
-                  Description
-                </summary>
-                <MarkdownRenderer content={data.description} />
-                {data.benchmarks.length > 0 && (
-                  <details>
-                    <summary style={{ cursor: "pointer", fontWeight: "bold", marginTop: 16 }}>
-                      Benchmark Shapes
-                    </summary>
-                    <ul>
-                      {data.benchmarks.map((b, i) => (
-                        <li key={i}>
-                          <code>{JSON.stringify(Object.fromEntries(Object.entries(b).filter(([k]) => k !== "seed")))}</code>
-                        </li>
-                      ))}
-                    </ul>
-                  </details>
-                )}
-              </details>
-            </CardContent>
-          </Card>
-        </Grid>
+        <Card sx={{ p: 0, mb: 3 }}>
+          <Box component="details" sx={styles.disclosure}>
+            <summary>
+              <ExpandMoreIcon aria-hidden className="chevron" fontSize="small" />
+              Description
+            </summary>
+            <Box sx={{ px: 2, pb: 2 }}>
+              <MarkdownRenderer content={data.description} />
+              {data.benchmarks.length > 0 && (
+                <Box component="details" sx={{ ...styles.disclosure, mt: 1 }}>
+                  <summary>
+                    <ExpandMoreIcon aria-hidden className="chevron" fontSize="small" />
+                    Benchmark Shapes
+                    <Box component="span" sx={{ color: "text.secondary", fontWeight: 400, fontFamily: monoFontFamily, fontSize: "0.75rem" }}>
+                      {data.benchmarks.length}
+                    </Box>
+                  </summary>
+                  <Box component="ul" sx={styles.benchmarkList}>
+                    {data.benchmarks.map((b, i) => (
+                      <li key={i}>
+                        <code>{JSON.stringify(Object.fromEntries(Object.entries(b).filter(([k]) => k !== "seed")))}</code>
+                      </li>
+                    ))}
+                  </Box>
+                </Box>
+              )}
+            </Box>
+          </Box>
+        </Card>
 
         {/* Tab navigation */}
         <Box sx={{ borderBottom: 1, borderColor: "divider" }}>
@@ -244,8 +314,7 @@ const LeaderboardContent = memo(function LeaderboardContent({
                   leaderboardId={leaderboardId}
                   expired={expired}
                 />
-                <Box sx={{ my: 4, borderTop: 1, borderColor: "divider" }} />
-                <Card>
+                <Card sx={{ mt: 4 }}>
                   <CardContent>
                     <CardTitle fontWeight="bold">Performance Trend</CardTitle>
                     <Suspense fallback={<Loading />}>

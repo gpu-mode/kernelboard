@@ -6,7 +6,6 @@ import {
   ListItemIcon,
   Menu,
   MenuItem,
-  Tooltip,
   type AlertColor,
 } from "@mui/material";
 import AccountCircleIcon from "@mui/icons-material/AccountCircle";
@@ -43,25 +42,28 @@ function UserMenu({
 
   return (
     <>
-      <Tooltip title={name}>
-        <IconButton
-          onClick={(e) => setAnchorEl(e.currentTarget)}
-          size="small"
-          sx={{ ml: 1 }}
-          aria-controls={menuOpen ? "user-menu" : undefined}
-          aria-haspopup="true"
-          aria-expanded={menuOpen ? "true" : undefined}
-          data-testid="profile-avatar"
-        >
-          {user.avatar_url === null ? (
-            <AccountCircleIcon />
-          ) : (
-            <Avatar src={user.avatar_url} alt={name} sx={{ width: 32, height: 32 }}>
-              {name.charAt(0)}
-            </Avatar>
-          )}
-        </IconButton>
-      </Tooltip>
+      <IconButton
+        title={name}
+        onClick={(e) => setAnchorEl(e.currentTarget)}
+        size="small"
+        sx={{ ml: 1 }}
+        aria-controls={menuOpen ? "user-menu" : undefined}
+        aria-haspopup="true"
+        aria-expanded={menuOpen ? "true" : undefined}
+        data-testid="profile-avatar"
+      >
+        {user.avatar_url === null ? (
+          <AccountCircleIcon />
+        ) : (
+          <Avatar
+            src={user.avatar_url}
+            alt={name}
+            sx={{ width: 32, height: 32 }}
+          >
+            {name.charAt(0)}
+          </Avatar>
+        )}
+      </IconButton>
       <Menu
         anchorEl={anchorEl}
         id="user-menu"
@@ -129,18 +131,16 @@ export default function NavUserProfile() {
           onLogout={() => void onLogout()}
         />
       ) : (
-        <Tooltip title="Login">
-          <Button
-            variant="outlined"
-            href="/login"
-            size="small"
-            sx={styles.loginButton}
-            startIcon={<LoginIcon />}
-            data-testid="login-btn"
-          >
-            Login
-          </Button>
-        </Tooltip>
+        <Button
+          variant="outlined"
+          href="/login"
+          size="small"
+          sx={styles.loginButton}
+          startIcon={<LoginIcon />}
+          data-testid="login-btn"
+        >
+          Login
+        </Button>
       )}
       {/* Always render snackbar so it shows even after auth state changes */}
       <AlertBar

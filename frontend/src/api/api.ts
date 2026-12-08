@@ -37,13 +37,29 @@ async function readErrorMessage(res: Response): Promise<string> {
   return "Unknown error";
 }
 
+declare global {
+  interface Window {
+    // Set by the boot script in index.html: the landing route's GETs, keyed by URL.
+    __kbPrefetch?: Map<string, Promise<Response>>;
+  }
+}
+
+// index.html starts the landing route's GETs while the bundle downloads. The first plain GET
+// of that URL adopts the in-flight response; a response body can be read once, so each entry
+// is taken exactly once and every later call fetches fresh.
+function takePrefetched(url: string): Promise<Response> | undefined {
+  const prefetched = window.__kbPrefetch?.get(url);
+  window.__kbPrefetch?.delete(url);
+  return prefetched;
+}
+
 /** Fetches `url`, throws `APIError` on non-2xx, and returns the envelope's `data`. */
 async function requestData<T>(
   action: string,
   url: string,
   init?: RequestInit,
 ): Promise<T> {
-  const res = await fetch(url, init);
+  const res = await ((init === undefined ? takePrefetched(url) : undefined) ?? fetch(url, init));
   if (!res.ok) {
     throw new APIError(
       `Failed to ${action}: ${await readErrorMessage(res)}`,

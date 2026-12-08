@@ -5,7 +5,6 @@ import type {
   TooltipComponentFormatterCallbackParams,
 } from "echarts";
 import { formatMicrosecondsNum } from "../../../lib/utils/ranking";
-import { hashString } from "../../../lib/utils/color";
 import { elementAt } from "../../../lib/utils/array";
 import { formatTrendTooltip } from "./formatTrendTooltip";
 import {
@@ -27,22 +26,28 @@ export const Y_SLIDER_ZOOM_ID = "y-slider";
 
 const FASTEST_COLOR = "#FFD700";
 
-function hashStringToColor(str: string): string {
-  const hash = hashString(str);
-  const hue = hash % 360;
-  const saturation = 65 + ((hash >>> 8) % 20);
-  const lightness = 45 + ((hash >>> 16) % 15);
-  return `hsl(${hue}, ${saturation}%, ${lightness}%)`;
+// Lines drawn together must be told apart, which a per-user hash can't promise (it gave
+// near-identical hues to 2 of 5 users on most boards). So colors are assigned together:
+// the i-th non-fastest line gets the i-th entry of a categorical palette (Tableau 10, minus
+// its yellow, which would read as the gold "fastest" line). Order follows the selection,
+// so a line keeps its color until the selection itself changes.
+const LINE_PALETTE = [
+  "#4E79A7", "#F28E2B", "#E15759", "#76B7B2", "#59A14F",
+  "#B07AA1", "#FF9DA7", "#9C755F", "#BAB0AC",
+] as const;
+
+function lineColor(index: number): string {
+  // Modulo keeps the index in range, so the lookup can't miss.
+  return LINE_PALETTE[index % LINE_PALETTE.length] ?? LINE_PALETTE[0];
 }
 
-function seriesOption(series: ChartSeries): LineSeriesOption {
+function seriesOption(series: ChartSeries, colorIndex: number): LineSeriesOption {
   const data = series.points.map((point): [number, number] => [pointTime(point), pointRecord(point).score]);
   const source = series.line.source;
   switch (source.kind) {
     case "user":
     case "custom": {
-      // Custom colors hash the legacy "custom_<model>" id so existing colors don't shift.
-      const color = hashStringToColor(source.kind === "user" ? source.userId : `custom_${source.model}`);
+      const color = lineColor(colorIndex);
       return {
         name: series.line.name,
         type: "line",
@@ -67,6 +72,16 @@ function seriesOption(series: ChartSeries): LineSeriesOption {
         z: 10, // drawn on top
       };
   }
+}
+
+function seriesOptions(series: ChartSeries[]): LineSeriesOption[] {
+  const out: LineSeriesOption[] = [];
+  let colorIndex = 0;
+  for (const s of series) {
+    out.push(seriesOption(s, colorIndex));
+    if (s.line.source.kind !== "fastest") colorIndex++;
+  }
+  return out;
 }
 
 // Feed one owned range to every dataZoom on that axis. An unpinned end is the full extent.
@@ -193,7 +208,7 @@ export function buildTrendChartOption(series: ChartSeries[], view: TrendChartVie
       splitLine: { lineStyle: { color: isDark ? "#444" : "#ccc" } },
     },
     dataZoom,
-    series: series.map(seriesOption),
+    series: seriesOptions(series),
   };
 }
 

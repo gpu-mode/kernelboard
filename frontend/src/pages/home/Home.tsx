@@ -1,11 +1,6 @@
-import {
-  Box,
-  Button,
-  Typography,
-} from "@mui/material";
+import { Box, Button, Typography } from "@mui/material";
 import TerminalIcon from "@mui/icons-material/Terminal";
-import Grid from "@mui/material/Grid";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
 import { fetchLeaderboardSummaries, type LeaderboardSummary } from "../../api/api";
 import { fetcherApiCallback } from "../../lib/hooks/useApi";
@@ -17,6 +12,8 @@ import FirstSubmissionDialog from "../../components/submission/FirstSubmissionDi
 import { isExpired } from "../../lib/date/utils";
 import ArrowOutwardIcon from "@mui/icons-material/ArrowOutward";
 import CompletedCompetitions from "./components/CompletedCompetitions";
+import { SectionHeader } from "./components/SectionHeader";
+import { tileGridStyle } from "./components/homeStyles";
 
 const BEGINNER_PROBLEM_NAMES = new Set([
   "conv2d_v2",
@@ -103,9 +100,15 @@ export default function Home() {
   return (
     <ConstrainedContainer>
       <Box>
-        <Typography variant="h1" component="h1" sx={{ mb: 3 }}>
-          Leaderboards
-        </Typography>
+        <Box sx={{ mb: 4 }}>
+          <Typography variant="h1" component="h1">
+            Leaderboards
+          </Typography>
+          <Typography color="text.secondary" sx={{ mt: 1, maxWidth: 640 }}>
+            GPU kernel competitions. Submit a kernel, get benchmarked on real
+            hardware, and climb the rankings.
+          </Typography>
+        </Box>
         <FirstSubmissionDialog
           open={isQuickStartOpen}
           onClose={() => setIsQuickStartOpen(false)}
@@ -119,59 +122,42 @@ export default function Home() {
           <Loading />
         ) : leaderboards.length > 0 ? (
           <Box>
-            {/* Active Competitions */}
             {activeCompetitions.length > 0 && (
-              <Box sx={{ mb: 5 }}>
-                <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", mb: 2, flexWrap: "wrap", gap: 1 }}>
-                  <Typography variant="h5" component="h2">
-                    Active Competitions
-                  </Typography>
-                  <Button
-                    variant="outlined"
-                    size="small"
-                    onClick={() => setIsQuickStartOpen(true)}
-                    sx={{ textTransform: "none", fontWeight: 500 }}
-                  >
+              <CompetitionSection
+                title="Active Competitions"
+                leaderboards={activeCompetitions}
+                now={now}
+                actions={
+                  <Button size="small" onClick={() => setIsQuickStartOpen(true)}>
                     Make your first submission
                   </Button>
-                </Box>
-                <Grid container spacing={3}>
-                  {activeCompetitions.map((leaderboard) => (
-                    <Grid size={{ xs: 12, sm: 6, md: 4, lg: 4 }} key={leaderboard.id}>
-                      <LeaderboardTile leaderboard={leaderboard} now={now} />
-                    </Grid>
-                  ))}
-                </Grid>
-              </Box>
+                }
+              />
             )}
 
-            {/* Getting Started */}
             {beginnerProblems.length > 0 && (
-              <Box sx={{ mb: 5 }}>
-                <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", mb: 0.5, flexWrap: "wrap", gap: 1 }}>
-                  <Typography variant="h5" component="h2">
-                    Getting Started
-                  </Typography>
-                  <Box sx={{ display: "flex", alignItems: "center", gap: 1.5, flexWrap: "wrap" }}>
+              <CompetitionSection
+                title="Getting Started"
+                description="New to GPU programming? Start here."
+                leaderboards={beginnerProblems}
+                now={now}
+                actions={
+                  <>
                     <Button
-                      variant="outlined"
                       size="small"
                       href="https://github.com/gpu-mode/resource-stream"
                       target="_blank"
                       rel="noopener"
                       endIcon={<ArrowOutwardIcon sx={{ fontSize: 16 }} />}
-                      sx={{ textTransform: "none", fontWeight: 500 }}
                     >
                       Resources
                     </Button>
                     <Button
-                      variant="outlined"
                       size="small"
                       href="https://www.youtube.com/@GPUMODE/videos"
                       target="_blank"
                       rel="noopener"
                       endIcon={<ArrowOutwardIcon sx={{ fontSize: 16 }} />}
-                      sx={{ textTransform: "none", fontWeight: 500 }}
                     >
                       Lectures
                     </Button>
@@ -180,45 +166,23 @@ export default function Home() {
                       size="small"
                       startIcon={<TerminalIcon />}
                       onClick={() => setIsQuickStartOpen(true)}
-                      sx={{ textTransform: "none", fontWeight: 500 }}
                     >
                       Make your first submission
                     </Button>
-                  </Box>
-                </Box>
-                <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-                  New to GPU programming? Start here.
-                </Typography>
-                <Grid container spacing={3}>
-                  {beginnerProblems.map((leaderboard) => (
-                    <Grid size={{ xs: 12, sm: 6, md: 4, lg: 4 }} key={leaderboard.id}>
-                      <LeaderboardTile leaderboard={leaderboard} now={now} />
-                    </Grid>
-                  ))}
-                </Grid>
-              </Box>
+                  </>
+                }
+              />
             )}
 
-            {/* Private Competitions */}
             {privateCompetitions.length > 0 && (
-              <Box sx={{ mb: 5 }}>
-                <Typography variant="h5" component="h2" sx={{ mb: 0.5 }}>
-                  Private Competitions
-                </Typography>
-                <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-                  Invite-only competitions with dedicated leaderboard pages.
-                </Typography>
-                <Grid container spacing={3}>
-                  {privateCompetitions.map((leaderboard) => (
-                    <Grid size={{ xs: 12, sm: 6, md: 4, lg: 4 }} key={leaderboard.id}>
-                      <LeaderboardTile leaderboard={leaderboard} now={now} />
-                    </Grid>
-                  ))}
-                </Grid>
-              </Box>
+              <CompetitionSection
+                title="Private Competitions"
+                description="Invite-only competitions with dedicated leaderboard pages."
+                leaderboards={privateCompetitions}
+                now={now}
+              />
             )}
 
-            {/* Completed Competitions */}
             {closedCompetitions.length > 0 && (
               <CompletedCompetitions leaderboards={closedCompetitions} now={now} />
             )}
@@ -230,5 +194,35 @@ export default function Home() {
         )}
       </Box>
     </ConstrainedContainer>
+  );
+}
+
+function CompetitionSection({
+  title,
+  description,
+  leaderboards,
+  now,
+  actions,
+}: {
+  title: string;
+  description?: string;
+  leaderboards: LeaderboardSummary[];
+  now: Date;
+  actions?: ReactNode;
+}) {
+  return (
+    <Box component="section" sx={{ mb: 6 }}>
+      <SectionHeader
+        title={title}
+        count={leaderboards.length}
+        description={description}
+        actions={actions}
+      />
+      <Box sx={tileGridStyle}>
+        {leaderboards.map((leaderboard) => (
+          <LeaderboardTile key={leaderboard.id} leaderboard={leaderboard} now={now} />
+        ))}
+      </Box>
+    </Box>
   );
 }
