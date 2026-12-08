@@ -17,3 +17,6 @@ exclude = ["migrations", "static", ".venv", "__pycache__"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "W"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
