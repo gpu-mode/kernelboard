@@ -40,13 +40,15 @@ jobs:
       - name: Lint frontend
         run: cd frontend && npm run lint
 
+      - name: Type-check frontend (strict tsc + type-aware oxlint + knip)
+        run: cd frontend && npm run check
+
       - name: Run Python tests
         run: pytest --tb=short
         continue-on-error: true
 
       - name: Run frontend tests
         run: cd frontend && npm test -- --run
-        continue-on-error: true
 
       - name: Build frontend
         run: cd frontend && npm run build
