@@ -11,9 +11,10 @@ export default defineConfig({
     setupFiles: './src/tests/setup.ts',
   },
   server: {
+    // macOS AirPlay squats on :5000; override with KERNELBOARD_API=http://127.0.0.1:5001
     proxy: {
-      '/api': 'http://127.0.0.1:5000',
-      '/static': 'http://127.0.0.1:5000',
+      '/api': process.env.KERNELBOARD_API ?? 'http://127.0.0.1:5000',
+      '/static': process.env.KERNELBOARD_API ?? 'http://127.0.0.1:5000',
     }
   },
   build: {

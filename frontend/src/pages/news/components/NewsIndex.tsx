@@ -5,15 +5,8 @@ import {
   CardActionArea,
   CardContent,
 } from "@mui/material";
-import { useNavigate } from "react-router-dom";
-
-interface NewsItem {
-  id: string;
-  title: string;
-  date: string;
-  category: string;
-  markdown: string;
-}
+import { Link as RouterLink } from "react-router-dom";
+import type { NewsPost } from "../../../api/api";
 
 const styles = {
   container: {
@@ -30,25 +23,26 @@ const styles = {
   },
 };
 
-function getExcerpt(markdown: string, maxLength: number = 150): string {
-  // Remove markdown formatting and get first bit of text
+const EXCERPT_LENGTH = 150;
+
+function getExcerpt(markdown: string): string {
+  // Strip markdown syntax down to plain prose. Images go before links, since
+  // an image `![alt](src)` also contains a link-shaped `[alt](src)`.
   const plainText = markdown
+    .replace(/!\[[^\]]*\]\([^)]+\)/g, "") // images
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1") // links
+    .replace(/`{1,3}[^`]*`{1,3}/g, "") // code
     .replace(/#{1,6}\s+/g, "") // headers
     .replace(/\*\*|__/g, "") // bold
     .replace(/\*|_/g, "") // italic
-    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1") // links
-    .replace(/!\[([^\]]*)\]\([^)]+\)/g, "") // images
-    .replace(/`{1,3}[^`]*`{1,3}/g, "") // code
     .replace(/\n+/g, " ") // newlines
     .trim();
 
-  if (plainText.length <= maxLength) return plainText;
-  return plainText.slice(0, maxLength).trim() + "...";
+  if (plainText.length <= EXCERPT_LENGTH) return plainText;
+  return plainText.slice(0, EXCERPT_LENGTH).trim() + "...";
 }
 
-export function NewsIndex({ data }: { data: NewsItem[] }) {
-  const navigate = useNavigate();
-
+export function NewsIndex({ data }: { data: NewsPost[] }) {
   return (
     <Box sx={styles.container}>
       <Typography variant="h4" gutterBottom>
@@ -56,7 +50,7 @@ export function NewsIndex({ data }: { data: NewsItem[] }) {
       </Typography>
       {data.map((item) => (
         <Card key={item.id} sx={styles.card} variant="outlined">
-          <CardActionArea onClick={() => navigate(`/news/${item.id}`)}>
+          <CardActionArea component={RouterLink} to={`/news/${item.id}`}>
             <CardContent>
               <Typography variant="h6" component="h2">
                 {item.title}

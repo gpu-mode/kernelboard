@@ -11,7 +11,7 @@ import {
 } from "@mui/material";
 import Grid from "@mui/material/Grid";
 import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useState } from "react";
-import { fetchLeaderBoard } from "../../api/api";
+import { fetchLeaderBoard, type LeaderboardDetail } from "../../api/api";
 import { fetcherApiCallback } from "../../lib/hooks/useApi";
 import { isExpired, toDateLocal } from "../../lib/date/utils";
 import RankingsList from "./components/RankingLists";
@@ -24,8 +24,8 @@ import { ConstrainedContainer } from "../../components/app-layout/ConstrainedCon
 import { useAuthStore } from "../../lib/store/authStore";
 import SubmissionHistorySection from "./components/submission-history/SubmissionHistorySection";
 import {
-  SubmissionSidebarProvider,
-  useSubmissionSidebarState,
+  SubmissionSidebarActionsContext,
+  useSubmissionSidebar,
 } from "./components/SubmissionSidebarContext";
 import SubmissionCodeSidebar from "./components/SubmissionCodeSidebar";
 import TerminalIcon from "@mui/icons-material/Terminal";
@@ -40,6 +40,33 @@ export const CardTitle = styled(Typography)(() => ({
 }));
 
 type TabKey = "rankings" | "reference" | "submission";
+
+function parseTab(raw: string | null): TabKey {
+  switch (raw?.toLowerCase()) {
+    case "reference":
+      return "reference";
+    case "submission":
+      return "submission";
+    default:
+      return "rankings";
+  }
+}
+
+// The trend chart starts on the GPU with the most ranked users, showing its top five.
+function pickDefaultTrend(rankings: LeaderboardDetail["rankings"]) {
+  let best: { gpuType: string; entries: LeaderboardDetail["rankings"][string] } | null = null;
+  for (const [gpuType, entries] of Object.entries(rankings)) {
+    if (best === null || entries.length > best.entries.length) best = { gpuType, entries };
+  }
+  if (best === null) return { defaultGpuType: null, defaultUsers: [] };
+  return {
+    defaultGpuType: best.gpuType,
+    defaultUsers: best.entries
+      .slice(0, 5)
+      .filter((entry) => entry.user_id !== "" && entry.user_name !== "")
+      .map((entry) => ({ userId: entry.user_id, username: entry.user_name })),
+  };
+}
 
 // Tab accessibility props
 function a11yProps(tabKey: TabKey) {
@@ -70,27 +97,19 @@ function TabPanel(props: {
 }
 
 // Inner component
-const LeaderboardContent = memo(function LeaderboardContent() {
-  const { id } = useParams<{ id: string }>();
-
+const LeaderboardContent = memo(function LeaderboardContent({
+  leaderboardId,
+}: {
+  leaderboardId: string;
+}) {
   const { data, loading, error, errorStatus, call } =
     fetcherApiCallback(fetchLeaderBoard);
   const me = useAuthStore((s) => s.me);
-  const isAuthed = !!(me && me.authenticated);
-  const userId = me?.user?.identity ?? null;
+  const sessionUser = me !== null && me.authenticated ? me.user : null;
 
   // Sync tab state with query parameter
   const [searchParams, setSearchParams] = useSearchParams();
-
-  const TAB_KEYS: TabKey[] = ["rankings", "reference", "submission"];
-
-  const initialTabFromUrl = ((): TabKey => {
-    const t = (searchParams.get("tab") || "").toLowerCase();
-    return (TAB_KEYS as readonly string[]).includes(t)
-      ? (t as TabKey)
-      : "rankings";
-  })();
-  const [tab, setTab] = useState<TabKey>(initialTabFromUrl);
+  const [tab, setTab] = useState<TabKey>(() => parseTab(searchParams.get("tab")));
   const [isQuickStartOpen, setIsQuickStartOpen] = useState(false);
 
   useEffect(() => {
@@ -104,29 +123,20 @@ const LeaderboardContent = memo(function LeaderboardContent() {
 
   // Fetch leaderboard data
   useEffect(() => {
-    if (id) call(id);
-  }, [id, call]);
+    void call(leaderboardId);
+  }, [leaderboardId, call]);
 
   // The ranking response already identifies users. Avoid five username-search
   // requests (which can also pick the wrong account when names collide).
-  const { defaultUsers, defaultGpuType } = useMemo(() => {
-    const rankings = data?.rankings ?? {};
-    const gpuTypes = Object.keys(rankings);
-    const gpuType = gpuTypes.reduce<string | null>((best, gpu) =>
-      best === null || rankings[gpu].length > rankings[best].length ? gpu : best,
-    null);
-    return {
-      defaultGpuType: gpuType,
-      defaultUsers: (gpuType ? rankings[gpuType] : [])
-        .slice(0, 5)
-        .filter((entry) => entry.user_id && entry.user_name)
-        .map((entry) => ({ userId: entry.user_id, username: entry.user_name })),
-    };
-  }, [data?.rankings]);
+  // Memoized for identity: UserTrendChart re-applies defaults when they change.
+  const rankings = data?.rankings;
+  const { defaultUsers, defaultGpuType } = useMemo(
+    () => pickDefaultTrend(rankings ?? {}),
+    [rankings],
+  );
 
-  if (error) return <ErrorAlert status={errorStatus} message={error} />;
-  if (loading || !data) return <Loading />;
-  if (!data) return null;
+  if (error !== null) return <ErrorAlert status={errorStatus} message={error} />;
+  if (loading || data === null) return <Loading />;
 
   const expired = isExpired(data.deadline);
 
@@ -189,7 +199,7 @@ const LeaderboardContent = memo(function LeaderboardContent() {
                   Description
                 </summary>
                 <MarkdownRenderer content={data.description} />
-                {data.benchmarks && data.benchmarks.length > 0 && (
+                {data.benchmarks.length > 0 && (
                   <details>
                     <summary style={{ cursor: "pointer", fontWeight: "bold", marginTop: 16 }}>
                       Benchmark Shapes
@@ -212,7 +222,7 @@ const LeaderboardContent = memo(function LeaderboardContent() {
         <Box sx={{ borderBottom: 1, borderColor: "divider" }}>
           <Tabs
             value={tab}
-            onChange={(_, v: TabKey) => setTab(v)}
+            onChange={(_, v: string) => setTab(parseTab(v))}
             aria-label="Leaderboard Tabs"
             variant="scrollable"
             scrollButtons
@@ -231,15 +241,15 @@ const LeaderboardContent = memo(function LeaderboardContent() {
               <>
                 <RankingsList
                   rankings={data.rankings}
-                  leaderboardId={id}
-                  deadline={data.deadline}
+                  leaderboardId={leaderboardId}
+                  expired={expired}
                 />
                 <Box sx={{ my: 4, borderTop: 1, borderColor: "divider" }} />
                 <Card>
                   <CardContent>
                     <CardTitle fontWeight="bold">Performance Trend</CardTitle>
                     <Suspense fallback={<Loading />}>
-                      <UserTrendChart key={id} leaderboardId={id!} defaultUsers={defaultUsers} defaultGpuType={defaultGpuType} rankings={data.rankings} deadline={data.deadline} />
+                      <UserTrendChart leaderboardId={leaderboardId} defaultUsers={defaultUsers} defaultGpuType={defaultGpuType} rankings={data.rankings} deadline={data.deadline} />
                     </Suspense>
                   </CardContent>
                 </Card>
@@ -277,7 +287,7 @@ const LeaderboardContent = memo(function LeaderboardContent() {
             <CardContent>
               <CardTitle fontWeight="bold">Starter Submission</CardTitle>
               <Box>
-                {data.starter ? (
+                {data.starter !== "" ? (
                   <CodeBlock code={data.starter} bordered />
                 ) : (
                   <Typography variant="body2" color="text.secondary">
@@ -291,7 +301,7 @@ const LeaderboardContent = memo(function LeaderboardContent() {
 
         {/* Submission History Tab */}
         <TabPanel value={tab} tabKey="submission">
-          {!isAuthed ? (
+          {sessionUser === null ? (
             <Typography>Log in to view your submission history.</Typography>
           ) : (
             <Card sx={{ mb: 2 }}>
@@ -306,10 +316,10 @@ const LeaderboardContent = memo(function LeaderboardContent() {
                   </Box>
                 )}
                 {/* History List */}
+                {/* Keyed by user: the server scopes history to the session user. */}
                 <SubmissionHistorySection
-                  leaderboardId={id!}
-                  leaderboardName={data.name}
-                  userId={userId!}
+                  key={sessionUser.identity}
+                  leaderboardId={leaderboardId}
                 />
               </CardContent>
             </Card>
@@ -320,66 +330,60 @@ const LeaderboardContent = memo(function LeaderboardContent() {
   );
 });
 
-// Main wrapper component with sidebar provider and flex layout
 export default function Leaderboard() {
-  return (
-    <SubmissionSidebarProvider>
-      <LeaderboardWithSidebar />
-    </SubmissionSidebarProvider>
-  );
+  const { id } = useParams<{ id: string }>();
+  if (id === undefined) {
+    throw new Error("Leaderboard must be rendered under a route with an :id param");
+  }
+  // Everything below lives for one leaderboard: switching ids starts fresh
+  // (data, tab, history page, open submission).
+  return <LeaderboardPage key={id} leaderboardId={id} />;
 }
 
-// Layout component that uses the sidebar context for flex layout
-function LeaderboardWithSidebar() {
-  const {
-    selectedSubmission,
-    navigationItems,
-    navigationIndex,
-    codes,
-    isOpen,
-    isLoadingCodes,
-    navigate,
-    close,
-  } = useSubmissionSidebarState();
-
+// Owns the submission sidebar and lays it out next to the page content.
+function LeaderboardPage({ leaderboardId }: { leaderboardId: string }) {
+  const sidebar = useSubmissionSidebar();
   const [sidebarWidth, setSidebarWidth] = useState(DEFAULT_SIDEBAR_WIDTH);
 
+  // Stable: the sidebar (re)binds window mouse listeners on its identity.
   const handleWidthChange = useCallback((newWidth: number) => {
     const maxWidth = window.innerWidth * 0.8;
     setSidebarWidth(Math.min(Math.max(newWidth, 300), maxWidth));
   }, []);
 
   return (
-    <Box
-      sx={{
-        display: "flex",
-        width: "100%",
-      }}
-    >
+    <SubmissionSidebarActionsContext.Provider value={sidebar.actions}>
       <Box
         sx={{
-          flex: 1,
-          minWidth: 0,
-          width: {
-            xs: "100%",
-            md: isOpen ? `calc(100% - ${sidebarWidth}px)` : "100%",
-          },
-          transition: "width 0.3s ease",
+          display: "flex",
+          width: "100%",
         }}
       >
-        <LeaderboardContent />
+        <Box
+          sx={{
+            flex: 1,
+            minWidth: 0,
+            width: {
+              xs: "100%",
+              md:
+                sidebar.selection === null
+                  ? "100%"
+                  : `calc(100% - ${sidebarWidth}px)`,
+            },
+            transition: "width 0.3s ease",
+          }}
+        >
+          <LeaderboardContent leaderboardId={leaderboardId} />
+        </Box>
+        <SubmissionCodeSidebar
+          selection={sidebar.selection}
+          codes={sidebar.codes}
+          onClose={sidebar.close}
+          onStep={sidebar.step}
+          width={sidebarWidth}
+          onWidthChange={handleWidthChange}
+        />
       </Box>
-      <SubmissionCodeSidebar
-        selectedSubmission={selectedSubmission}
-        navigationItems={navigationItems}
-        navigationIndex={navigationIndex}
-        codes={codes}
-        isLoadingCodes={isLoadingCodes}
-        onClose={close}
-        onNavigate={navigate}
-        width={sidebarWidth}
-        onWidthChange={handleWidthChange}
-      />
-    </Box>
+    </SubmissionSidebarActionsContext.Provider>
   );
 }

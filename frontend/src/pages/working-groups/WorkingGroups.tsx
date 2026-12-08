@@ -210,7 +210,7 @@ function ProjectCard({ project }: { project: Project }) {
       <Typography sx={styles.projectDescription}>
         {project.description}
       </Typography>
-      {project.link && (
+      {project.link !== undefined && (
         <Link
           href={project.link}
           target="_blank"
@@ -220,7 +220,7 @@ function ProjectCard({ project }: { project: Project }) {
           {project.link}
         </Link>
       )}
-      {project.note && (
+      {project.note !== undefined && (
         <Typography
           sx={{
             marginTop: "8px",

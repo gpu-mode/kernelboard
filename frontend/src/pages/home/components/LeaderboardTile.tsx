@@ -139,7 +139,8 @@ export default function LeaderboardTile({ leaderboard, expired, now }: Leaderboa
                 <Box key={user.rank} sx={{ ...styles.topUsersList }}>
                   <Box sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
                     <Typography variant="body2" sx={styles.userName}>
-                      {user.user_name || " "}
+                      {/* Keep the row's height when the name is empty. */}
+                      {user.user_name === "" ? " " : user.user_name}
                     </Typography>
                     {user.rank <= 3 && (
                       <Typography

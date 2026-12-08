@@ -7,7 +7,7 @@ import TerminalIcon from "@mui/icons-material/Terminal";
 import Grid from "@mui/material/Grid";
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { fetchLeaderboardSummaries, type LeaderboardSummary, type LeaderboardSummariesResponse } from "../../api/api";
+import { fetchLeaderboardSummaries, type LeaderboardSummary } from "../../api/api";
 import { fetcherApiCallback } from "../../lib/hooks/useApi";
 import { ErrorAlert } from "../../components/alert/ErrorAlert";
 import LeaderboardTile from "./components/LeaderboardTile";
@@ -49,16 +49,13 @@ export default function Home() {
   const forceRefresh = searchParams.has("force_refresh");
 
   const { data, loading, hasLoaded, error, errorStatus, call } =
-    fetcherApiCallback<
-      LeaderboardSummariesResponse,
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      any[]
-    >(fetchLeaderboardSummaries, undefined, {
+    fetcherApiCallback(fetchLeaderboardSummaries, undefined, {
       loadingGracePeriodMs: 200,
     });
 
   useEffect(() => {
-    call(useBeta, forceRefresh);
+    // call() reports failures through `error`/`errorStatus`; it never rejects.
+    void call(useBeta, forceRefresh);
   }, [call, useBeta, forceRefresh]);
 
   useEffect(() => {
@@ -66,7 +63,7 @@ export default function Home() {
     return () => window.clearInterval(timer);
   }, []);
 
-  const leaderboards = data?.leaderboards || [];
+  const leaderboards = data?.leaderboards ?? [];
   const isPrivateCompetition = (lb: LeaderboardSummary) =>
     lb.visibility === "closed";
 
@@ -92,7 +89,7 @@ export default function Home() {
   if (searchParams.has("competition")) {
     return (
       <ConstrainedContainer>
-        {error ? (
+        {error !== null ? (
           <ErrorAlert status={errorStatus} message={error} />
         ) : loading ? (
           <Loading />
@@ -114,7 +111,7 @@ export default function Home() {
           onClose={() => setIsQuickStartOpen(false)}
         />
 
-        {error ? (
+        {error !== null ? (
           <ErrorAlert status={errorStatus} message={error} />
         ) : !hasLoaded && !loading ? (
           null

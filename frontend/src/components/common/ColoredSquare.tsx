@@ -1,45 +1,30 @@
-import React from "react";
-import { Box, type SxProps, type Theme } from "@mui/material";
+import { Box } from "@mui/material";
 import { toColor } from "../../lib/utils/color";
 
-interface ColoredSquareProps {
-  /**
-   * The name/text to generate a color from
-   */
-  name: string;
-  /**
-   * Size of the square in pixels (default: 16px)
-   */
-  size?: number;
-  /**
-   * Additional sx props for customization
-   */
-  sx?: SxProps<Theme>;
-}
-
 /**
- * ColoredSquare component that generates a colored square based on a name.
+ * A small square whose color is derived from `name`, so the same name always
+ * gets the same color.
  */
-export const ColoredSquare: React.FC<ColoredSquareProps> = ({
+export function ColoredSquare({
   name,
   size = 16,
-  sx = {},
-}) => {
-  const backgroundColor = toColor(name);
-
-  const squareStyles: SxProps<Theme> = {
-    width: size,
-    height: size,
-    borderRadius: 1,
-    display: "inline-block",
-    marginRight: 1,
-    backgroundColor,
-    verticalAlign: "baseline",
-    flexShrink: 0,
-    ...sx,
-  };
-
-  return <Box sx={squareStyles} />;
-};
-
-export default ColoredSquare;
+}: {
+  name: string;
+  /** Side length in pixels. */
+  size?: number;
+}) {
+  return (
+    <Box
+      sx={{
+        width: size,
+        height: size,
+        borderRadius: 1,
+        display: "inline-block",
+        marginRight: 1,
+        backgroundColor: toColor(name),
+        verticalAlign: "baseline",
+        flexShrink: 0,
+      }}
+    />
+  );
+}

@@ -1,8 +1,8 @@
 import { Chip, Tooltip } from "@mui/material";
 
-function SubmissionStatusChip({ status }: { status?: string | null }) {
-  const str = typeof status === "string" ? status : ""; // normalize
-  const v = str.toLowerCase();
+// `status` is null when no job status was recorded (never an empty string).
+function SubmissionStatusChip({ status }: { status: string | null }) {
+  const v = status === null ? "" : status.toLowerCase();
   const isSuccess = v.includes("ok") || v.includes("succ");
   const isRunning = v.includes("run");
   const isError =
@@ -20,7 +20,7 @@ function SubmissionStatusChip({ status }: { status?: string | null }) {
         ? "error"
         : "default";
 
-  const showFallback = !str;
+  const showFallback = status === null;
   const label = showFallback
     ? "via CLI/Discord bot"
     : isSuccess

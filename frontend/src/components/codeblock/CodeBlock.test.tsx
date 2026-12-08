@@ -9,21 +9,46 @@ Object.assign(navigator, {
   },
 });
 
-// Mock ResizeObserver (jsdom doesn't implement it)
+// jsdom doesn't implement ResizeObserver. This one reports a fixed 800x600
+// content box on the next microtask after observe().
+class MockResizeObserver implements ResizeObserver {
+  private readonly callback: ResizeObserverCallback;
+  constructor(callback: ResizeObserverCallback) {
+    this.callback = callback;
+  }
+  observe(target: Element) {
+    const contentRect = {
+      x: 0,
+      y: 0,
+      width: 800,
+      height: 600,
+      top: 0,
+      left: 0,
+      right: 800,
+      bottom: 600,
+      toJSON: () => ({}),
+    };
+    queueMicrotask(() =>
+      this.callback(
+        [
+          {
+            target,
+            contentRect,
+            borderBoxSize: [],
+            contentBoxSize: [],
+            devicePixelContentBoxSize: [],
+          },
+        ],
+        this,
+      ),
+    );
+  }
+  unobserve() {}
+  disconnect() {}
+}
+
 beforeEach(() => {
-  window.ResizeObserver = vi.fn().mockImplementation((callback) => ({
-    observe: vi.fn((element: Element) => {
-      // Simulate measurement on next microtask
-      Promise.resolve().then(() =>
-        callback(
-          [{ target: element, contentRect: { height: 600, width: 800 } }],
-          {} as ResizeObserver,
-        ),
-      );
-    }),
-    unobserve: vi.fn(),
-    disconnect: vi.fn(),
-  })) as unknown as typeof ResizeObserver;
+  window.ResizeObserver = MockResizeObserver;
 });
 
 function generateLongCode(lines: number): string {
@@ -45,13 +70,8 @@ describe("CodeBlock", () => {
 
   it("renders with Python syntax highlighting", () => {
     render(<CodeBlock code={sampleCode} />);
-    // Check that syntax highlighter is applied - it should create a pre element
-    const preElement =
-      screen.getByRole("button").closest("[data-testid]") ||
-      document.querySelector("pre");
-    expect(
-      preElement || screen.getByText(/Hello, world!/).closest("pre"),
-    ).toBeInTheDocument();
+    // Both the plain fallback and the highlighted render use a <pre>.
+    expect(screen.getByText(/Hello, world!/).closest("pre")).toBeInTheDocument();
   });
 
   it("copies code to clipboard when copy button is clicked", async () => {
@@ -128,6 +148,10 @@ describe("CodeBlock", () => {
       fireEvent.click(copyButton);
 
       expect(writeTextSpy).toHaveBeenCalledWith(longCode);
+      // Let the copy confirmation and the virtualized measurement settle.
+      await waitFor(() => {
+        expect(copyButton).toHaveAttribute("aria-label", "Copied!");
+      });
     });
   });
 });

@@ -9,7 +9,8 @@
     "lint": "eslint .",
     "preview": "vite preview",
     "format": "prettier \"src/**/*.{ts,tsx,js,jsx,json,css,html}\" --write",
-    "test": "vitest"
+    "test": "vitest",
+    "check": "tsc -p tsconfig.app.json --noEmit && oxlint --type-aware --tsconfig tsconfig.app.json src && knip"
   },
   "dependencies": {
     "@emotion/react": "^11.14.0",
@@ -20,7 +21,6 @@
     "dayjs": "^1.11.13",
     "echarts": "^6.0.0",
     "echarts-for-react": "^3.0.6",
-    "imurmurhash": "^0.1.4",
     "katex": "^0.16.28",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
@@ -41,7 +41,6 @@
     "@testing-library/jest-dom": "^6.6.3",
     "@testing-library/react": "^16.3.0",
     "@testing-library/user-event": "^14.6.1",
-    "@types/imurmurhash": "^0.1.4",
     "@types/node": "^24.0.3",
     "@types/react": "^19.1.2",
     "@types/react-dom": "^19.1.2",
@@ -52,6 +51,9 @@
     "eslint-plugin-react-refresh": "^0.4.19",
     "globals": "^16.0.0",
     "jsdom": "^26.1.0",
+    "knip": "^6.53.0",
+    "oxlint": "^1.97.0",
+    "oxlint-tsgolint": "^7.0.2009",
     "prettier": "^3.6.2",
     "typescript": "^5.8.3",
     "typescript-eslint": "^8.30.1",

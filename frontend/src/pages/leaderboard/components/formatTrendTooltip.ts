@@ -2,25 +2,32 @@ import { formatMicroseconds } from "../../../lib/utils/ranking";
 
 function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, (character) => {
-    const entities: Record<string, string> = {
-      "&": "&amp;",
-      "<": "&lt;",
-      ">": "&gt;",
-      '"': "&quot;",
-      "'": "&#39;",
-    };
-    return entities[character];
+    switch (character) {
+      case "&":
+        return "&amp;";
+      case "<":
+        return "&lt;";
+      case ">":
+        return "&gt;";
+      case '"':
+        return "&quot;";
+      default:
+        return "&#39;";
+    }
   });
 }
 
-export function formatTrendTooltip(params: {
-  value: [number, number];
-  data: { gpu_type?: string | null; user_name?: string | null };
-  seriesName: string;
-}): string {
+export type TrendTooltip = {
+  userName: string;
+  gpuType: string;
+  time: number; // chart x: the submission time, or the day for best-over-time points
+  score: number;
+};
+
+export function formatTrendTooltip(tooltip: TrendTooltip): string {
   // ECharts inserts formatter strings as HTML, unlike React text children.
-  const name = escapeHtml(params.data.user_name || params.seriesName);
-  const gpu = escapeHtml(params.data.gpu_type || "Unknown");
-  const date = escapeHtml(new Date(params.value[0]).toLocaleString());
-  return `<strong>${name}</strong><br/>GPU Type: ${gpu}<br/>Time: ${date}<br/>Score: ${formatMicroseconds(params.value[1])}`;
+  const name = escapeHtml(tooltip.userName);
+  const gpu = escapeHtml(tooltip.gpuType === "" ? "Unknown" : tooltip.gpuType);
+  const date = escapeHtml(new Date(tooltip.time).toLocaleString());
+  return `<strong>${name}</strong><br/>GPU Type: ${gpu}<br/>Time: ${date}<br/>Score: ${formatMicroseconds(tooltip.score)}`;
 }

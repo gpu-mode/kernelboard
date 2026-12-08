@@ -1,16 +1,7 @@
-import { Box, Container, Link, styled, Typography } from "@mui/material";
+import { Box, Link, styled, Typography } from "@mui/material";
 import { ConstrainedContainer } from "./ConstrainedContainer";
 
-export const FooterLinkContainer = styled(Container)(({ theme }) => ({
-  maxWidth: "100%",
-  display: "flex",
-  justifyContent: "center",
-  flexWrap: "wrap",
-  gap: theme.spacing(2),
-  alignItems: "center",
-}));
-
-export const FooterBox = styled(Box)(({ theme }) => ({
+const FooterBox = styled(Box)(({ theme }) => ({
   borderTop: `1px solid ${theme.palette.divider}`,
   paddingTop: theme.spacing(2),
   paddingBottom: theme.spacing(2),

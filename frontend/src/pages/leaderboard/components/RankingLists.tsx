@@ -10,32 +10,71 @@ import {
 } from "@mui/material";
 import RankingTitleBadge from "./RankingTitleBadge";
 
+import type { LeaderboardDetail } from "../../../api/api.ts";
 import { formatMicroseconds } from "../../../lib/utils/ranking.ts";
 import { getMedalIcon } from "../../../components/common/medal.tsx";
-import type { NavigationItem, SelectedSubmission } from "./submissionTypes";
+import type { NavigationItem } from "./submissionTypes";
 import { useSubmissionSidebarActions } from "./SubmissionSidebarContext";
-import { isExpired } from "../../../lib/date/utils.ts";
 import { useAuthStore } from "../../../lib/store/authStore.ts";
 
-interface RankingItem {
-  file_name: string;
-  prev_score: number;
+type ApiRankingItem = LeaderboardDetail["rankings"][string][number];
+
+// One ranking entry, parsed once for every reader below.
+type RankingRow = {
   rank: number;
+  userName: string;
+  fileName: string;
   score: number;
-  user_name: string;
-  submission_id: number;
-  submission_count?: number;
-  submission_time?: string;
-  line_count?: number;
+  // Gap to the previous rank; null for rank 1 (the backend sends prev_score: null there).
+  delta: number | null;
+  submissionId: number;
+  submissionCount: number | null;
+  submittedAt: number | null; // epoch ms
+  lineCount: number | null;
+};
+
+function parseTime(raw: string | undefined): number | null {
+  if (raw === undefined) return null;
+  const time = Date.parse(raw);
+  return Number.isNaN(time) ? null : time;
 }
 
-interface RankingsListProps {
-  rankings: Record<string, RankingItem[]>;
-  leaderboardId?: string;
-  deadline?: string;
+function toRankingRow(item: ApiRankingItem): RankingRow {
+  return {
+    rank: item.rank,
+    userName: item.user_name,
+    fileName: item.file_name,
+    score: item.score,
+    // `> 0` also rejects the null the backend sends for rank 1 (api.ts types it as number).
+    delta: item.prev_score !== null && item.prev_score > 0 ? item.prev_score : null,
+    submissionId: item.submission_id,
+    submissionCount: item.submission_count,
+    submittedAt: parseTime(item.submission_time),
+    lineCount: item.line_count ?? null,
+  };
 }
 
-const styles: Record<string, SxProps<Theme>> = {
+function toNavigationItem(row: RankingRow): NavigationItem {
+  const item: NavigationItem = {
+    submissionId: row.submissionId,
+    userName: row.userName,
+    fileName: row.fileName,
+    // Rankings have no chart position; the submission time stands in for it.
+    timestamp: row.submittedAt ?? 0,
+    score: row.score,
+    isFastest: row.rank === 1,
+  };
+  if (row.submittedAt !== null) item.originalTimestamp = row.submittedAt;
+  return item;
+}
+
+type RankingsListProps = {
+  rankings: Record<string, ApiRankingItem[]>;
+  leaderboardId: string;
+  expired: boolean;
+};
+
+const styles = {
   rankingListSection: {
     mt: 5,
   },
@@ -94,19 +133,22 @@ const styles: Record<string, SxProps<Theme>> = {
     fontFamily: "monospace",
     color: "text.secondary",
   },
-};
+} satisfies Record<string, SxProps<Theme>>;
 
 export default function RankingsList({
   rankings,
   leaderboardId,
-  deadline,
+  expired,
 }: RankingsListProps) {
-  const expired = !!deadline && isExpired(deadline);
   const me = useAuthStore((s) => s.me);
-  const isAdmin = !!me?.user?.is_admin;
+  const isAdmin = me !== null && me.user.is_admin;
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
-  const [colorHash] = useState<string>(Math.random().toString(36).slice(2, 8));
   const { openSubmission } = useSubmissionSidebarActions();
+
+  const sections = Object.entries(rankings).map(([field, items]) => ({
+    field,
+    rows: items.map(toRankingRow),
+  }));
 
   const toggleExpanded = (field: string) => {
     setExpanded((prev) => ({
@@ -116,54 +158,27 @@ export default function RankingsList({
   };
 
   const handleOpenSubmission = (
-    item: RankingItem,
-    _field: string,
-    allItems: RankingItem[],
+    rows: RankingRow[],
+    row: RankingRow,
+    index: number,
   ) => {
-    const navItems: NavigationItem[] = allItems.map((i) => ({
-      submissionId: i.submission_id,
-      userName: i.user_name,
-      fileName: i.file_name,
-      timestamp: i.submission_time ? new Date(i.submission_time).getTime() : 0,
-      score: i.score,
-      originalTimestamp: i.submission_time
-        ? new Date(i.submission_time).getTime()
-        : undefined,
-    }));
-    const index = allItems.findIndex(
-      (i) => i.submission_id === item.submission_id,
+    openSubmission(
+      toNavigationItem(row),
+      rows.map(toNavigationItem),
+      index,
+      leaderboardId,
     );
-    const submission: SelectedSubmission = {
-      submissionId: item.submission_id,
-      userName: item.user_name,
-      fileName: item.file_name,
-      isFastest: item.rank === 1,
-      score: item.score,
-      timestamp: item.submission_time
-        ? new Date(item.submission_time).getTime()
-        : undefined,
-      originalTimestamp: item.submission_time
-        ? new Date(item.submission_time).getTime()
-        : undefined,
-    };
-    if (leaderboardId) {
-      openSubmission(
-        submission,
-        navItems,
-        index >= 0 ? index : 0,
-        leaderboardId,
-      );
-    }
   };
 
   return (
     <Stack spacing={3} sx={styles.rankingListSection}>
-      {Object.entries(rankings).map(([field, items], ridx) => {
-        if (items.length == 0) {
+      {sections.map(({ field, rows }, ridx) => {
+        if (rows.length === 0) {
           return (
             <Box key={field}>
               <Box sx={styles.header}>
-                <RankingTitleBadge name={field} colorHash={colorHash} />
+                {/* Seeded by the leaderboard so the badge color is stable across mounts. */}
+                <RankingTitleBadge name={field} colorKey={leaderboardId} />
               </Box>
               <Stack spacing={0.5}>
                 <span> no submissions</span>
@@ -172,9 +187,10 @@ export default function RankingsList({
           );
         }
         const isExpanded = expanded[field] ?? true;
-        const visibleItems = isExpanded ? items : items.slice(0, 3);
+        // A prefix, so a visible row's index is also its index in `rows`.
+        const visibleRows = isExpanded ? rows : rows.slice(0, 3);
         const showLineCount =
-          expired && items.some((item) => typeof item.line_count === "number");
+          expired && rows.some((row) => row.lineCount !== null);
         const scoreSize = isAdmin ? 2 : showLineCount ? 2 : 3;
         const deltaSize = isAdmin ? 1 : showLineCount ? 2 : 3;
         const fileSize = 3;
@@ -182,44 +198,43 @@ export default function RankingsList({
         return (
           <Box key={field}>
             <Box sx={styles.header}>
-              <RankingTitleBadge name={field} colorHash={colorHash} />
-              {items.length > 3 && (
+              <RankingTitleBadge name={field} colorKey={leaderboardId} />
+              {rows.length > 3 && (
                 <Button
                   data-testid={`ranking-show-all-button-${ridx}`}
                   onClick={() => toggleExpanded(field)}
                   size="small"
                 >
-                  {isExpanded ? "Hide" : `Show all (${items.length})`}
+                  {isExpanded ? "Hide" : `Show all (${rows.length})`}
                 </Button>
               )}
             </Box>
             <Stack spacing={0.5}>
-              {visibleItems.map((item, idx) => (
+              {visibleRows.map((row, idx) => (
                 <Grid
                   container
                   spacing={2}
                   marginBottom={2}
-                  key={idx}
+                  key={row.submissionId}
                   sx={styles.rankingRow}
                   data-testid={`ranking-${ridx}-row`}
                 >
                   <Grid size={{ xs: 12, sm: 3 }}>
                     <Box sx={{ display: "flex", alignItems: "baseline", gap: 1 }}>
-                      <Typography sx={styles.rank}>{item.rank}. </Typography>
-                      <Typography sx={styles.name} title={item.user_name}>
-                        {item.user_name} {getMedalIcon(item.rank)}
+                      <Typography sx={styles.rank}>{row.rank}. </Typography>
+                      <Typography sx={styles.name} title={row.userName}>
+                        {row.userName} {getMedalIcon(row.rank)}
                       </Typography>
                     </Box>
                   </Grid>
                   <Grid size={{ xs: 4, sm: scoreSize }}>
                     <Typography sx={styles.score}>
-                      {formatMicroseconds(item.score)}
+                      {formatMicroseconds(row.score)}
                     </Typography>
                   </Grid>
                   <Grid size={{ xs: 4, sm: deltaSize }}>
                     <Typography sx={styles.delta}>
-                      {item.prev_score > 0 &&
-                        `+${formatMicroseconds(item.prev_score)}`}
+                      {row.delta !== null && `+${formatMicroseconds(row.delta)}`}
                     </Typography>
                   </Grid>
                   <Grid size={{ xs: 4, sm: isAdmin ? 2 : fileSize }}>
@@ -240,18 +255,16 @@ export default function RankingsList({
                           variant="body2"
                           sx={{ fontSize: "0.8125rem" }}
                         >
-                          {item.file_name}
+                          {row.fileName}
                         </Typography>
                       ) : (
                         <Button
                           variant="text"
                           size="small"
-                          onClick={() =>
-                            handleOpenSubmission(item, field, items)
-                          }
+                          onClick={() => handleOpenSubmission(rows, row, idx)}
                           sx={{ textTransform: "none" }}
                         >
-                          {item.file_name}
+                          {row.fileName}
                         </Button>
                       )}
                     </Box>
@@ -259,23 +272,22 @@ export default function RankingsList({
                   {showLineCount && (
                     <Grid size={isAdmin ? 1 : 2}>
                       <Typography sx={styles.lineCount}>
-                        {typeof item.line_count === "number"
-                          ? `LOC: ${item.line_count.toLocaleString()}`
-                          : ""}
+                        {row.lineCount !== null &&
+                          `LOC: ${row.lineCount.toLocaleString()}`}
                       </Typography>
                     </Grid>
                   )}
                   {isAdmin && (
                     <Grid size={adminSubmissionCountSize}>
                       <Typography sx={styles.submissionId}>
-                        Subs: {item.submission_count}
+                        Subs: {row.submissionCount}
                       </Typography>
                     </Grid>
                   )}
                   {isAdmin && (
                     <Grid size={2}>
                       <Typography sx={styles.submissionId}>
-                        ID: {item.submission_id}
+                        ID: {row.submissionId}
                       </Typography>
                     </Grid>
                   )}

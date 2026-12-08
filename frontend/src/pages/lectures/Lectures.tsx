@@ -11,7 +11,9 @@ const GOOGLE_CALENDAR_ADD_BY_URL =
   "https://calendar.google.com/calendar/r/settings/addbyurl";
 
 async function copyCalendarFeedUrl(): Promise<void> {
-  if (navigator.clipboard?.writeText) {
+  // lib.dom types `clipboard` as always present, but browsers only expose it
+  // in secure contexts (not e.g. plain-http previews).
+  if ("clipboard" in navigator) {
     await navigator.clipboard.writeText(LECTURE_CALENDAR_FEED_URL);
     return;
   }
@@ -104,22 +106,22 @@ const styles = {
   },
 };
 
-interface InPersonEvent {
+type InPersonEvent = {
   title: string;
   date: string;
   location: string;
   lumaUrl: string;
   description?: string;
-}
+};
 
-interface Competition {
+type Competition = {
   title: string;
   startDate: string;
   endDate?: string;
   location: string;
   lumaUrl: string;
   description?: string;
-}
+};
 
 // Edit these lists to add/remove events
 
@@ -217,9 +219,14 @@ function formatEventDateTime(isoString: string): string {
   );
 }
 
+// The hardcoded "YYYY-MM-DD" dates mean local midnight. A date-time string
+// without an offset is parsed as local time (unlike a bare date, which is UTC).
 function parseLocalDate(dateString: string): Date {
-  const [year, month, day] = dateString.split("-").map(Number);
-  return new Date(year, month - 1, day);
+  const date = new Date(`${dateString}T00:00:00`);
+  if (Number.isNaN(date.getTime())) {
+    throw new Error(`Invalid hardcoded event date: ${dateString}`);
+  }
+  return date;
 }
 
 function getDurationDays(startDate: string, endDate: string): number {
@@ -228,19 +235,23 @@ function getDurationDays(startDate: string, endDate: string): number {
   return Math.ceil((end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24));
 }
 
+// A "YYYY-MM-DD" date covers its whole local day: [midnight, next midnight).
+function localDayEnd(dateString: string): Date {
+  const date = parseLocalDate(dateString);
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate() + 1);
+}
+
 function isOngoing(startDate: string, endDate: string): boolean {
   const now = new Date();
-  const start = parseLocalDate(startDate);
-  const end = parseLocalDate(endDate);
-  return now >= start && now <= end;
+  return now >= parseLocalDate(startDate) && now < localDayEnd(endDate);
 }
 
 function isEventUpcoming(event: DiscordEvent): boolean {
   const now = new Date();
   // Use end time if available, otherwise use start time
-  const eventEnd = event.scheduled_end_time
-    ? new Date(event.scheduled_end_time)
-    : new Date(event.scheduled_start_time);
+  const eventEnd = new Date(
+    event.scheduled_end_time ?? event.scheduled_start_time,
+  );
   return eventEnd >= now;
 }
 
@@ -260,7 +271,7 @@ function InPersonEventCard({ event }: { event: InPersonEvent }) {
       <Typography sx={styles.cardMeta}>
         {formatDate(event.date)} · {event.location}
       </Typography>
-      {event.description && (
+      {event.description !== undefined && (
         <Typography sx={styles.cardDescription}>
           {event.description}
         </Typography>
@@ -278,12 +289,11 @@ function InPersonEventCard({ event }: { event: InPersonEvent }) {
 }
 
 function CompetitionCard({ event }: { event: Competition }) {
-  const ongoing = event.endDate
-    ? isOngoing(event.startDate, event.endDate)
-    : parseLocalDate(event.startDate) <= new Date();
-  const duration = event.endDate
-    ? getDurationDays(event.startDate, event.endDate)
-    : null;
+  const { endDate } = event;
+  const ongoing =
+    endDate === undefined
+      ? parseLocalDate(event.startDate) <= new Date()
+      : isOngoing(event.startDate, endDate);
 
   return (
     <Box sx={styles.card}>
@@ -296,13 +306,14 @@ function CompetitionCard({ event }: { event: Competition }) {
       </Box>
       <Typography sx={styles.cardTitle}>{event.title}</Typography>
       <Typography sx={styles.cardMeta}>
-        {event.endDate
-          ? `${formatDate(event.startDate)} - ${formatDate(
-              event.endDate,
-            )} (${duration} days) · ${event.location}`
-          : `Open now · ${event.location}`}
+        {endDate === undefined
+          ? `Open now · ${event.location}`
+          : `${formatDate(event.startDate)} - ${formatDate(endDate)} (${getDurationDays(
+              event.startDate,
+              endDate,
+            )} days) · ${event.location}`}
       </Typography>
-      {event.description && (
+      {event.description !== undefined && (
         <Typography sx={styles.cardDescription}>
           {event.description}
         </Typography>
@@ -326,7 +337,8 @@ function LectureCard({ event }: { event: DiscordEvent }) {
       <Typography sx={styles.cardMeta}>
         {formatEventDateTime(event.scheduled_start_time)}
       </Typography>
-      {event.description && (
+      {/* events.py defaults a missing description to ''. */}
+      {event.description !== "" && (
         <Typography sx={styles.cardDescription}>{event.description}</Typography>
       )}
     </Box>
@@ -351,26 +363,26 @@ export default function Lectures() {
   };
 
   useEffect(() => {
-    fetchEvents()
-      .then((data) => {
-        // Filter out past events
-        const upcomingEvents = data.filter(isEventUpcoming);
-        setEvents(upcomingEvents);
-        setLoading(false);
-      })
-      .catch((err) => {
+    const load = async () => {
+      try {
+        const data = await fetchEvents();
+        setEvents(data.filter(isEventUpcoming));
+      } catch (err: unknown) {
         console.error("Failed to fetch events:", err);
         setError("Failed to load upcoming lectures");
-        setLoading(false);
-      });
+      }
+      setLoading(false);
+    };
+    // load() handles its own failures, so there's nothing left to await.
+    void load();
   }, []);
 
   const now = new Date();
   const activeInPerson = inPersonEvents.filter(
-    (e) => parseLocalDate(e.date) >= now,
+    (e) => localDayEnd(e.date) > now,
   );
   const activeCompetitions = kernelCompetitions.filter(
-    (e) => !e.endDate || parseLocalDate(e.endDate) >= now,
+    (e) => e.endDate === undefined || localDayEnd(e.endDate) > now,
   );
 
   return (
@@ -507,7 +519,7 @@ export default function Lectures() {
         </Box>
         {loading ? (
           <Loading />
-        ) : error ? (
+        ) : error !== null ? (
           <Typography sx={styles.noEvents}>{error}</Typography>
         ) : events.length === 0 ? (
           <Typography sx={styles.noEvents}>

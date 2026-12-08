@@ -1,19 +1,12 @@
 import { Box, Typography, Button } from "@mui/material";
 import { lazy, Suspense, useEffect } from "react";
-import { useNavigate, useLocation } from "react-router-dom";
+import { Link as RouterLink, useLocation } from "react-router-dom";
 import ArrowBackIcon from "@mui/icons-material/ArrowBack";
+import type { NewsPost } from "../../../api/api";
 
 const MarkdownRenderer = lazy(
   () => import("../../../components/markdown-renderer/MarkdownRenderer"),
 );
-
-interface NewsItem {
-  id: string;
-  title: string;
-  date: string;
-  category: string;
-  markdown: string;
-}
 
 const styles = {
   container: {
@@ -30,34 +23,47 @@ const styles = {
   },
 };
 
-export function NewsSinglePost({ post }: { post: NewsItem }) {
-  const navigate = useNavigate();
-  const { hash } = useLocation();
+/** `location.hash` -> element id. `""` and `"#"` mean no target. */
+function parseHashTarget(hash: string): string | null {
+  const raw = hash.slice(1);
+  if (raw.length === 0) return null;
+  // Non-ASCII heading slugs arrive percent-encoded; a malformed escape is user
+  // input, so fall back to the raw text instead of throwing.
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw;
+  }
+}
 
+/**
+ * Rendered as a sibling of the lazy markdown inside the same Suspense
+ * boundary, so React commits it (and runs this effect) only once the markdown
+ * DOM, including rehype-slug heading ids, exists. One lookup, no polling: if
+ * the anchor isn't in the post, there's nothing to wait for.
+ */
+function ScrollToHashTarget({ targetId }: { targetId: string | null }) {
   useEffect(() => {
-    if (!hash) return;
-    // Retry scrolling until the lazy-loaded markdown renders the target element
-    const id = hash.replace("#", "");
-    const interval = setInterval(() => {
-      const el = document.getElementById(id);
-      if (el) {
-        el.scrollIntoView({ behavior: "smooth" });
-        clearInterval(interval);
-      }
-    }, 100);
-    return () => clearInterval(interval);
-  }, [hash]);
+    if (targetId === null) return;
+    document.getElementById(targetId)?.scrollIntoView({ behavior: "smooth" });
+  }, [targetId]);
+  return null;
+}
+
+export function NewsSinglePost({ post }: { post: NewsPost }) {
+  const { hash } = useLocation();
 
   return (
     <Box sx={styles.container}>
       <Button
+        component={RouterLink}
+        to="/news"
         startIcon={<ArrowBackIcon />}
-        onClick={() => navigate("/news")}
         sx={styles.backButton}
       >
         Back to all posts
       </Button>
-      <Typography variant="h4" gutterBottom>
+      <Typography variant="h4" component="h1" gutterBottom>
         {post.title}
       </Typography>
       <Typography variant="body2" color="text.secondary" sx={styles.meta}>
@@ -74,6 +80,7 @@ export function NewsSinglePost({ post }: { post: NewsItem }) {
             align: "center",
           }}
         />
+        <ScrollToHashTarget targetId={parseHashTarget(hash)} />
       </Suspense>
     </Box>
   );

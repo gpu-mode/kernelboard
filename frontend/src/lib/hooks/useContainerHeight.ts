@@ -15,10 +15,9 @@ export function useContainerHeight<T extends HTMLElement = HTMLDivElement>(): {
 
     if (node) {
       observerRef.current = new ResizeObserver((entries) => {
-        const entry = entries[0];
-        if (entry) {
-          const newHeight = Math.floor(entry.contentRect.height);
-          setHeight((prev) => (prev !== newHeight ? newHeight : prev));
+        // One observed node, so at most one entry per callback.
+        for (const entry of entries) {
+          setHeight(Math.floor(entry.contentRect.height));
         }
       });
       observerRef.current.observe(node);

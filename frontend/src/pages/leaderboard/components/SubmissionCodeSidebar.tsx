@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from "react";
+import { useEffect, useRef } from "react";
 import { Link, useLocation } from "react-router-dom";
 import {
   Box,
@@ -15,61 +15,31 @@ import ChevronRightIcon from "@mui/icons-material/ChevronRight";
 import CloseIcon from "@mui/icons-material/Close";
 import CodeBlock from "../../../components/codeblock/CodeBlock";
 import { formatMicroseconds } from "../../../lib/utils/ranking";
-import type { NavigationItem, SelectedSubmission } from "./submissionTypes";
+import type { SelectedSubmission } from "./submissionTypes";
+import type { CodeEntry, SubmissionSelection } from "./SubmissionSidebarContext";
 
-interface SubmissionCodeSidebarProps {
-  selectedSubmission: SelectedSubmission | null;
-  navigationItems: NavigationItem[];
-  navigationIndex: number;
-  codes: Map<number, string>;
-  isLoadingCodes?: boolean;
+type SubmissionCodeSidebarProps = {
+  selection: SubmissionSelection | null;
+  codes: ReadonlyMap<number, CodeEntry>;
   onClose: () => void;
-  onNavigate: (newIndex: number, item: NavigationItem) => void;
-  width?: number;
-  onWidthChange?: (newWidth: number) => void;
-}
+  onStep: (delta: 1 | -1) => void;
+  width: number;
+  onWidthChange: (newWidth: number) => void;
+};
 
 export default function SubmissionCodeSidebar({
-  selectedSubmission,
-  navigationItems,
-  navigationIndex,
+  selection,
   codes,
-  isLoadingCodes = false,
   onClose,
-  onNavigate,
-  width = 600,
+  onStep,
+  width,
   onWidthChange,
 }: SubmissionCodeSidebarProps) {
-  const location = useLocation();
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down("md"));
   const isDragging = useRef(false);
 
-  const handlePrevious = () => {
-    const newIndex =
-      (navigationIndex - 1 + navigationItems.length) % navigationItems.length;
-    onNavigate(newIndex, navigationItems[newIndex]);
-  };
-
-  const handleNext = () => {
-    const newIndex = (navigationIndex + 1) % navigationItems.length;
-    onNavigate(newIndex, navigationItems[newIndex]);
-  };
-
-  const handleMouseDown = useCallback(
-    (e: React.MouseEvent) => {
-      if (!onWidthChange) return;
-      e.preventDefault();
-      isDragging.current = true;
-      document.body.style.cursor = "col-resize";
-      document.body.style.userSelect = "none";
-    },
-    [onWidthChange]
-  );
-
   useEffect(() => {
-    if (!onWidthChange) return;
-
     const handleMouseMove = (e: MouseEvent) => {
       if (!isDragging.current) return;
       onWidthChange(window.innerWidth - e.clientX);
@@ -90,16 +60,23 @@ export default function SubmissionCodeSidebar({
     };
   }, [onWidthChange]);
 
+  const handleMouseDown = (e: React.MouseEvent) => {
+    e.preventDefault();
+    isDragging.current = true;
+    document.body.style.cursor = "col-resize";
+    document.body.style.userSelect = "none";
+  };
+
   const drawerWidth = isMobile ? "100vw" : width;
 
   return (
     <Drawer
       anchor="right"
-      open={!!selectedSubmission}
+      open={selection !== null}
       onClose={onClose}
       variant={isMobile ? "temporary" : "persistent"}
       sx={{
-        width: selectedSubmission ? drawerWidth : 0,
+        width: selection === null ? 0 : drawerWidth,
         flexShrink: 0,
         "& .MuiDrawer-paper": {
           width: drawerWidth,
@@ -113,7 +90,7 @@ export default function SubmissionCodeSidebar({
         },
       }}
     >
-      {selectedSubmission && (
+      {selection !== null && (
         <Box
           sx={{
             height: "100%",
@@ -164,24 +141,24 @@ export default function SubmissionCodeSidebar({
                   <CloseIcon />
                 </IconButton>
                 <Typography variant="h6" sx={{ fontWeight: 600 }}>
-                  {selectedSubmission.isFastest ? "⚡ " : ""}
-                  {selectedSubmission.userName}
+                  {selection.submission.isFastest === true ? "⚡ " : ""}
+                  {selection.submission.userName}
                 </Typography>
               </Box>
-              {navigationItems.length > 1 && (
+              {selection.navItems.length > 1 && (
                 <Box sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
                   <IconButton
-                    onClick={handlePrevious}
+                    onClick={() => onStep(-1)}
                     size="small"
                     title="Previous submission"
                   >
                     <ChevronLeftIcon />
                   </IconButton>
                   <Typography variant="body2" color="text.secondary">
-                    {navigationIndex + 1} / {navigationItems.length}
+                    {selection.index + 1} / {selection.navItems.length}
                   </Typography>
                   <IconButton
-                    onClick={handleNext}
+                    onClick={() => onStep(1)}
                     size="small"
                     title="Next submission"
                   >
@@ -191,83 +168,7 @@ export default function SubmissionCodeSidebar({
               )}
             </Box>
 
-            {/* Metadata */}
-            {(selectedSubmission.timestamp ||
-              selectedSubmission.originalTimestamp ||
-              selectedSubmission.score !== undefined) && (
-              <Box
-                sx={{
-                  px: 2,
-                  py: 1.5,
-                  borderBottom: 1,
-                  borderColor: "divider",
-                  backgroundColor: "action.hover",
-                  flexShrink: 0,
-                }}
-              >
-                <Box sx={{ display: "flex", flexWrap: "wrap", gap: 2 }}>
-                  {selectedSubmission.timestamp &&
-                    selectedSubmission.originalTimestamp &&
-                    selectedSubmission.timestamp !==
-                      selectedSubmission.originalTimestamp && (
-                      <Box>
-                        <Typography
-                          variant="caption"
-                          color="text.secondary"
-                          display="block"
-                        >
-                          Chart Date
-                        </Typography>
-                        <Typography variant="body2">
-                          {new Date(
-                            selectedSubmission.timestamp
-                          ).toLocaleDateString(undefined, { timeZone: "UTC" })}
-                        </Typography>
-                      </Box>
-                    )}
-                  {selectedSubmission.originalTimestamp && (
-                    <Box>
-                      <Typography
-                        variant="caption"
-                        color="text.secondary"
-                        display="block"
-                      >
-                        Submission Date
-                      </Typography>
-                      <Typography variant="body2">
-                        {new Date(
-                          selectedSubmission.originalTimestamp
-                        ).toLocaleString(undefined, { timeZone: "UTC" })}{" "}
-                        UTC
-                      </Typography>
-                    </Box>
-                  )}
-                  {selectedSubmission.score !== undefined && (
-                    <Box>
-                      <Typography
-                        variant="caption"
-                        color="text.secondary"
-                        display="block"
-                      >
-                        Speed
-                      </Typography>
-                      <Typography variant="body2" sx={{ fontFamily: "monospace" }}>
-                        {formatMicroseconds(selectedSubmission.score)}
-                      </Typography>
-                    </Box>
-                  )}
-                </Box>
-                {selectedSubmission.fileName && (
-                  <Typography
-                    variant="caption"
-                    color="text.secondary"
-                    sx={{ mt: 1, display: "block" }}
-                  >
-                    {selectedSubmission.fileName}
-                  </Typography>
-                )}
-              </Box>
-            )}
+            <SubmissionMetadata submission={selection.submission} />
 
             {/* Code Content */}
             <Box
@@ -280,49 +181,142 @@ export default function SubmissionCodeSidebar({
                 minHeight: 0,
               }}
             >
-              {isLoadingCodes ? (
-                <Box
-                  display="flex"
-                  flexDirection="column"
-                  justifyContent="center"
-                  alignItems="center"
-                  minHeight={200}
-                  gap={2}
-                >
-                  <CircularProgress />
-                  <Typography variant="body2" color="text.secondary">
-                    Loading code...
-                  </Typography>
-                </Box>
-              ) : codes.get(selectedSubmission.submissionId) ? (
-                <CodeBlock
-                  code={codes.get(selectedSubmission.submissionId)!}
-                />
-              ) : (
-                <Box
-                  display="flex"
-                  flexDirection="column"
-                  justifyContent="center"
-                  alignItems="center"
-                  minHeight={200}
-                  gap={2}
-                >
-                  <Typography variant="body1" color="text.secondary">
-                    Please log in to view submission code
-                  </Typography>
-                  <Button
-                    component={Link}
-                    to={`/login?returnTo=${encodeURIComponent(location.pathname + location.search)}`}
-                    variant="contained"
-                  >
-                    Log in
-                  </Button>
-                </Box>
-              )}
+              <SubmissionCode entry={codes.get(selection.submission.submissionId)} />
             </Box>
           </Box>
         </Box>
       )}
     </Drawer>
   );
+}
+
+function MetadataField({
+  label,
+  children,
+}: {
+  label: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <Box>
+      <Typography variant="caption" color="text.secondary" display="block">
+        {label}
+      </Typography>
+      {children}
+    </Box>
+  );
+}
+
+function SubmissionMetadata({ submission }: { submission: SelectedSubmission }) {
+  const { timestamp, originalTimestamp, score, fileName } = submission;
+  // The chart may place a submission on a different day than it was made.
+  const chartDate =
+    timestamp !== undefined &&
+    originalTimestamp !== undefined &&
+    timestamp !== originalTimestamp
+      ? timestamp
+      : null;
+  if (
+    chartDate === null &&
+    originalTimestamp === undefined &&
+    score === undefined &&
+    fileName === ""
+  ) {
+    return null;
+  }
+  return (
+    <Box
+      sx={{
+        px: 2,
+        py: 1.5,
+        borderBottom: 1,
+        borderColor: "divider",
+        backgroundColor: "action.hover",
+        flexShrink: 0,
+      }}
+    >
+      <Box sx={{ display: "flex", flexWrap: "wrap", gap: 2 }}>
+        {chartDate !== null && (
+          <MetadataField label="Chart Date">
+            <Typography variant="body2">
+              {new Date(chartDate).toLocaleDateString(undefined, { timeZone: "UTC" })}
+            </Typography>
+          </MetadataField>
+        )}
+        {originalTimestamp !== undefined && (
+          <MetadataField label="Submission Date">
+            <Typography variant="body2">
+              {new Date(originalTimestamp).toLocaleString(undefined, {
+                timeZone: "UTC",
+              })}{" "}
+              UTC
+            </Typography>
+          </MetadataField>
+        )}
+        {score !== undefined && (
+          <MetadataField label="Speed">
+            <Typography variant="body2" sx={{ fontFamily: "monospace" }}>
+              {formatMicroseconds(score)}
+            </Typography>
+          </MetadataField>
+        )}
+      </Box>
+      {fileName !== "" && (
+        <Typography
+          variant="caption"
+          color="text.secondary"
+          sx={{ mt: 1, display: "block" }}
+        >
+          {fileName}
+        </Typography>
+      )}
+    </Box>
+  );
+}
+
+function SubmissionCode({ entry }: { entry: CodeEntry | undefined }) {
+  const location = useLocation();
+  if (entry === undefined) {
+    return (
+      <Box
+        display="flex"
+        flexDirection="column"
+        justifyContent="center"
+        alignItems="center"
+        minHeight={200}
+        gap={2}
+      >
+        <Typography variant="body1" color="text.secondary">
+          Please log in to view submission code
+        </Typography>
+        <Button
+          component={Link}
+          to={`/login?returnTo=${encodeURIComponent(location.pathname + location.search)}`}
+          variant="contained"
+        >
+          Log in
+        </Button>
+      </Box>
+    );
+  }
+  switch (entry.status) {
+    case "loading":
+      return (
+        <Box
+          display="flex"
+          flexDirection="column"
+          justifyContent="center"
+          alignItems="center"
+          minHeight={200}
+          gap={2}
+        >
+          <CircularProgress />
+          <Typography variant="body2" color="text.secondary">
+            Loading code...
+          </Typography>
+        </Box>
+      );
+    case "loaded":
+      return <CodeBlock code={entry.code} />;
+  }
 }

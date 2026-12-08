@@ -1,6 +1,5 @@
 // components/NavBar.tsx
 import { AppBar, Toolbar, Link, Box, IconButton, Tooltip } from "@mui/material";
-import ArrowOutwardIcon from "@mui/icons-material/ArrowOutward";
 import LightModeIcon from "@mui/icons-material/LightMode";
 import DarkModeIcon from "@mui/icons-material/DarkMode";
 import SettingsBrightnessIcon from "@mui/icons-material/SettingsBrightness";
@@ -15,12 +14,6 @@ import { ConstrainedContainer } from "./ConstrainedContainer";
 import NavUserProfile from "./NavUserProfile";
 import { useThemeStore } from "../../lib/store/themeStore";
 import { Link as RouterLink } from "react-router-dom";
-
-export interface NavLink {
-  label: string;
-  href: string;
-  external?: boolean; // 是否外链（新窗口打开）
-}
 
 export default function NavBar() {
   const mode = useThemeStore((s) => s.mode);
@@ -54,7 +47,8 @@ export default function NavBar() {
         ? "Switch to system preference"
         : "Switch to light mode";
 
-  const links: NavLink[] = [
+  // In-app routes only; they navigate through the router without a reload.
+  const links: { label: string; href: string }[] = [
     { label: "News", href: "/news" },
     { label: "Events", href: "/events" },
     { label: "Projects", href: "/working-groups" },
@@ -87,23 +81,16 @@ export default function NavBar() {
 
           {/* Middle: Links */}
           <Box sx={{ ...flexRowCenterMediumGap, ml: 3, flexShrink: 0 }}>
-            {links.map(({ label, href, external }) => (
+            {links.map(({ label, href }) => (
               <Link
                 key={label}
                 component={RouterLink}
                 to={href}
-                target={external ? "_blank" : undefined}
-                rel={external ? "noopener" : undefined}
                 underline="none"
                 color="inherit"
                 sx={{ whiteSpace: "nowrap" }}
               >
-                <Box sx={{ ...flexRowCenter, ...mediumText }}>
-                  {label}
-                  {external && (
-                    <ArrowOutwardIcon sx={{ fontSize: 18, ml: 0.5 }} />
-                  )}
-                </Box>
+                <Box sx={{ ...flexRowCenter, ...mediumText }}>{label}</Box>
               </Link>
             ))}
           </Box>

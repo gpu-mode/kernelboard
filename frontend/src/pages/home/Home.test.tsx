@@ -628,10 +628,15 @@ describe("Home", () => {
       });
     };
 
-    const currentUrl = () => new URL(
-      screen.getByTestId("current-location").textContent || "",
-      "https://www.gpumode.com",
-    );
+    const currentUrl = () => {
+      // RouterState renders an <output>, whose `value` is its text as a plain
+      // string (unlike `textContent`, typed nullable on some DOM lib versions).
+      const output = screen.getByTestId("current-location");
+      if (!(output instanceof HTMLOutputElement)) {
+        throw new Error("current-location should be an <output>");
+      }
+      return new URL(output.value, "https://www.gpumode.com");
+    };
 
     it("buckets completed boards by competition instead of showing individual cards", () => {
       showBoards([

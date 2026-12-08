@@ -56,7 +56,8 @@ function App() {
   // fetch user info on app
   const fetchMe = useAuthStore((s) => s.fetchMe);
   useEffect(() => {
-    fetchMe();
+    // fetchMe() stores failures in the auth store; it never rejects.
+    void fetchMe();
   }, [fetchMe]);
 
   const resolvedMode = useThemeStore((s) => s.resolvedMode);

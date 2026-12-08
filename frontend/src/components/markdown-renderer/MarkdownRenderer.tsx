@@ -11,21 +11,33 @@ import oneDark from "react-syntax-highlighter/dist/esm/styles/prism/one-dark";
 import oneLight from "react-syntax-highlighter/dist/esm/styles/prism/one-light";
 import "katex/dist/katex.min.css";
 
+function extractText(node: React.ReactNode): string {
+  if (typeof node === "string" || typeof node === "number") return String(node);
+  if (Array.isArray(node)) {
+    let out = "";
+    // lib.d.ts types Array.isArray as `arg is any[]`; re-widen to the element type we know.
+    for (const child of node as React.ReactNode[]) out += extractText(child);
+    return out;
+  }
+  if (React.isValidElement<{ children?: React.ReactNode }>(node)) {
+    return extractText(node.props.children);
+  }
+  return "";
+}
+
 function HeadingWithAnchor({
   level,
   id,
   children,
   ...props
-}: {
+}: React.HTMLAttributes<HTMLHeadingElement> & {
   level: 1 | 2 | 3 | 4 | 5 | 6;
-  id?: string;
-  children?: React.ReactNode;
-  [key: string]: unknown;
 }) {
-  const Tag = `h${level}` as keyof JSX.IntrinsicElements;
+  const Tag = `h${level}` as const;
 
   const handleClick = () => {
-    if (id) {
+    // rehype-slug gives every heading an id; '' would only come from a raw-HTML heading.
+    if (id !== undefined && id !== "") {
       window.history.replaceState(null, "", `#${id}`);
     }
   };
@@ -149,10 +161,11 @@ const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
             </div>
           );
         },
-        code: ({ node: _node, className, children, ...props }) => {
+        code: ({ node: _node, className, children, style: _style, ref: _ref, ...props }) => {
           const langMatch = /language-(\w+)/.exec(className ?? "");
-          const code = String(children).replace(/\n$/, "");
-          const isBlock = !!langMatch || code.includes("\n");
+          // String(children) printed "[object Object]" when children contained elements.
+          const code = extractText(children).replace(/\n$/, "");
+          const isBlock = langMatch !== null || code.includes("\n");
 
           if (isBlock) {
             return (

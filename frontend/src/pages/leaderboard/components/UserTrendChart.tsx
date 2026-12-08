@@ -1,6 +1,7 @@
-import React, { useEffect, useState, useCallback, useRef, useMemo } from "react";
+import { useEffect, useState, type HTMLAttributes, type Key, type ReactNode } from "react";
 import ReactECharts from "echarts-for-react/lib/core";
 import * as echarts from "echarts/core";
+import type { ECElementEvent } from "echarts";
 import { LineChart } from "echarts/charts";
 import {
   DataZoomComponent, GridComponent, LegendComponent, TitleComponent,
@@ -30,21 +31,31 @@ import {
   fetchCustomTrend,
   fetchFastestTrend,
   searchUsers,
-  type UserTrendResponse,
-  type CustomTrendResponse,
-  type FastestTrendResponse,
   type UserSearchResult,
 } from "../../../api/api";
 import { isExpired } from "../../../lib/date/utils";
 import { compareGpuTypes } from "../../../lib/utils/gpu";
 import { formatMicrosecondsNum } from "../../../lib/utils/ranking";
+import { elementAt } from "../../../lib/utils/array";
 import { useThemeStore } from "../../../lib/store/themeStore";
-import type {
-  NavigationItem,
-  SelectedSubmission,
-} from "./submissionTypes";
 import { useSubmissionSidebarActions } from "./SubmissionSidebarContext";
-import { formatTrendTooltip } from "./formatTrendTooltip";
+import {
+  NO_ZOOM,
+  applyZoomEvent,
+  buildSeries,
+  gpuWithMostUsers,
+  linesForGpu,
+  parseCustomTrend,
+  parseFastestTrend,
+  parseUserTrend,
+  submissionNavigation,
+  type DisplayMode,
+  type GpuTrends,
+  type LegendSelection,
+  type TrendLine,
+  type Zoom,
+} from "./trendSeries";
+import { buildTrendChartOption, parseDataZoomEvent } from "./trendSeriesChart";
 
 // Register only the chart features used here instead of the full ECharts bundle.
 echarts.use([
@@ -52,655 +63,332 @@ echarts.use([
   TitleComponent, ToolboxComponent, TooltipComponent, CanvasRenderer,
 ]);
 
-// Display name prefix for custom (KernelAgent) entries
-const CUSTOM_ENTRY_PREFIX = "KernelAgent";
+type TrendOption =
+  | { kind: "user"; userId: string; label: string }
+  | { kind: "custom"; model: string; label: string };
 
-// Display label for the fastest trend option
-const FASTEST_TREND_LABEL = "⚡ Fastest (All Users)";
-
-// Simple option type - custom entries are identified by id starting with "custom_" to avoid collisions
-interface TrendOption {
-  id: string;
-  label: string;
+function optionKey(option: TrendOption): string {
+  switch (option.kind) {
+    case "user":
+      return `user:${option.userId}`;
+    case "custom":
+      return `custom:${option.model}`;
+  }
 }
 
-interface RankingEntry {
-  user_name: string;
-  score: number;
-  file_name?: string | null;
-  submission_id?: number | null;
+type UserTrendResult =
+  | { status: "error"; message: string }
+  | { status: "loaded"; trends: GpuTrends };
+
+// The result answers one `selected` array (by identity). A different selection means the
+// answer for the current one is still in flight.
+type UserTrendAnswer = { request: TrendOption[]; result: UserTrendResult };
+
+type AxisInputs = { xStart: string; xEnd: string; yMin: string; yMax: string };
+
+type ChartView = {
+  mode: DisplayMode;
+  clip: boolean;
+  zoom: Zoom;
+  legend: LegendSelection;
+  // Axis fields the user has typed into since the last zoom; the rest show the zoom.
+  drafts: Partial<AxisInputs>;
+};
+
+const INITIAL_VIEW: ChartView = { mode: "best", clip: false, zoom: NO_ZOOM, legend: {}, drafts: {} };
+
+function zoomInputs(zoom: Zoom): AxisInputs {
+  const day = (time: number | null) => (time === null ? "" : new Date(time).toISOString().slice(0, 10));
+  const micros = (score: number | null) => (score === null ? "" : formatMicrosecondsNum(score).toString());
+  return { xStart: day(zoom.x.start), xEnd: day(zoom.x.end), yMin: micros(zoom.y.start), yMax: micros(zoom.y.end) };
+}
+
+function parseDateInput(text: string): number | null {
+  const time = text === "" ? NaN : new Date(text).getTime();
+  return Number.isNaN(time) ? null : time;
+}
+
+function parseMicrosInput(text: string): number | null {
+  const score = parseFloat(text) / 1_000_000;
+  return Number.isNaN(score) ? null : score;
+}
+
+// Apply pins each end the user entered a valid value for; the others stay where they are.
+function applyAxisInputs(zoom: Zoom, inputs: AxisInputs): Zoom {
+  return {
+    x: { start: parseDateInput(inputs.xStart) ?? zoom.x.start, end: parseDateInput(inputs.xEnd) ?? zoom.x.end },
+    y: { start: parseMicrosInput(inputs.yMin) ?? zoom.y.start, end: parseMicrosInput(inputs.yMax) ?? zoom.y.end },
+  };
 }
 
 interface UserTrendChartProps {
   leaderboardId: string;
+  // Seeds the initial selection. The parent keys this component by leaderboard.
   defaultUsers?: Array<{ userId: string; username: string }> | null;
   defaultGpuType?: string | null;
-  rankings?: Record<string, RankingEntry[]> | null;
+  rankings?: Partial<Record<string, Array<{ user_id: string; user_name: string }>>> | null;
   deadline?: string | null;
 }
 
-// Extended data point interface with submission_id for chart data
-interface ChartDataPoint {
-  value: [number, number];
-  gpu_type?: string | null;
-  user_name?: string | null;
-  submission_id?: number | null;
-  originalTimestamp?: number;
-}
-
-function hashStringToColor(str: string): string {
-  let hash = 0;
-  for (let i = 0; i < str.length; i++) {
-    hash = str.charCodeAt(i) + ((hash << 5) - hash);
-    hash = hash & hash;
-  }
-
-  const hue = Math.abs(hash) % 360;
-  const saturation = 65 + (Math.abs(hash >> 8) % 20);
-  const lightness = 45 + (Math.abs(hash >> 16) % 15);
-
-  return `hsl(${hue}, ${saturation}%, ${lightness}%)`;
-}
-
-// Convert data points to daily best-so-far series
-// Creates a data point at midnight for each day from first submission to last submission
-// If globalEndDate is provided and later than last submission, adds a final point to extend the line flat
-function toDailyBestSeries<T extends { value: [number, number]; gpu_type?: string | null; user_name?: string | null }>(
-  dataPoints: T[],
-  globalEndDate?: Date
-): (T & { originalTimestamp?: number })[] {
-  if (dataPoints.length === 0) return [];
-
-  // Sort by time
-  const sorted = [...dataPoints].sort((a, b) => a.value[0] - b.value[0]);
-
-  // Get date range: first submission to last submission
-  const firstDate = new Date(sorted[0].value[0]);
-  const userLastDate = new Date(sorted[sorted.length - 1].value[0]);
-
-  // Normalize to midnight UTC
-  const startMidnight = new Date(Date.UTC(firstDate.getUTCFullYear(), firstDate.getUTCMonth(), firstDate.getUTCDate()));
-  const userEndMidnight = new Date(Date.UTC(userLastDate.getUTCFullYear(), userLastDate.getUTCMonth(), userLastDate.getUTCDate()));
-
-  // Build a map of timestamp -> data point for quick lookup
-  const submissionsByTime = sorted.map(p => ({ time: p.value[0], score: p.value[1], point: p }));
-
-  const result: (T & { originalTimestamp?: number })[] = [];
-  let runningMin = Infinity;
-  let currentBestPoint: T = sorted[0]; // Track the point that holds the current record
-  let currentBestOriginalTime: number = sorted[0].value[0]; // Track original submission time
-  let submissionIndex = 0;
-
-  // Iterate through each day up to user's last submission
-  const currentDate = new Date(startMidnight);
-  while (currentDate <= userEndMidnight) {
-    const dayEnd = currentDate.getTime() + 24 * 60 * 60 * 1000; // End of this day
-
-    // Process all submissions up to this day's end
-    while (submissionIndex < submissionsByTime.length && submissionsByTime[submissionIndex].time < dayEnd) {
-      if (submissionsByTime[submissionIndex].score < runningMin) {
-        runningMin = submissionsByTime[submissionIndex].score;
-        currentBestPoint = submissionsByTime[submissionIndex].point; // Update the record holder
-        currentBestOriginalTime = submissionsByTime[submissionIndex].time; // Track original time
-      }
-      submissionIndex++;
-    }
-
-    // Only add a point if we have at least one submission by this day
-    if (runningMin !== Infinity) {
-      // Use the current best point as template to preserve metadata (like user_name)
-      // Add originalTimestamp to track when the submission was actually made
-      result.push({
-        ...currentBestPoint,
-        value: [currentDate.getTime(), runningMin] as [number, number],
-        originalTimestamp: currentBestOriginalTime,
-      });
-    }
-
-    // Move to next day
-    currentDate.setUTCDate(currentDate.getUTCDate() + 1);
-  }
-
-  // If globalEndDate is provided and later than user's last submission, add a single point to extend flat
-  if (globalEndDate && runningMin !== Infinity) {
-    const globalEndMidnight = new Date(Date.UTC(globalEndDate.getUTCFullYear(), globalEndDate.getUTCMonth(), globalEndDate.getUTCDate()));
-    if (globalEndMidnight.getTime() > userEndMidnight.getTime()) {
-      result.push({
-        ...currentBestPoint,
-        value: [globalEndMidnight.getTime(), runningMin] as [number, number],
-        originalTimestamp: currentBestOriginalTime,
-      });
-    }
-  }
-
-  return result;
-}
-
 export default function UserTrendChart({ leaderboardId, defaultUsers, defaultGpuType, rankings, deadline }: UserTrendChartProps) {
-  // Code viewing is allowed for closed contests (mirrors RankingLists logic)
-  // Backend enforces BLOCKED_CODE_LEADERBOARD_LIST for blocked contests
-  const isContestClosed = !!deadline && isExpired(deadline);
-  const isCodeViewingAllowed = isContestClosed;
-
-  // Use sidebar context instead of local state
+  // Code viewing is allowed for closed contests (mirrors RankingLists logic).
+  // Backend enforces BLOCKED_CODE_LEADERBOARD_LIST for blocked contests.
+  const isCodeViewingAllowed = deadline != null && deadline !== "" && isExpired(deadline);
   const { openSubmission } = useSubmissionSidebarActions();
+  const isDark = useThemeStore((state) => state.resolvedMode) === "dark";
 
-  const [data, setData] = useState<UserTrendResponse | null>(null);
-  const [customData, setCustomData] = useState<CustomTrendResponse | null>(null);
-  const [fastestTrendData, setFastestTrendData] = useState<FastestTrendResponse | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [selectedGpuType, setSelectedGpuType] = useState<string>(defaultGpuType || "");
-  const [resetting, setResetting] = useState(false);
-  const resolvedMode = useThemeStore((state) => state.resolvedMode);
-  const isDark = resolvedMode === "dark";
-  const textColor = isDark ? "#e0e0e0" : "#333";
-
-  const [selectedOptions, setSelectedOptions] = useState<TrendOption[]>(() => {
-    if (defaultUsers && defaultUsers.length > 0) {
-      return defaultUsers.map((user) => ({
-        id: user.userId,
-        label: user.username,
-      }));
-    }
-    return [];
-  });
-  const [userOptions, setUserOptions] = useState<UserSearchResult[]>([]);
-  const [searchLoading, setSearchLoading] = useState(false);
-  const [inputValue, setInputValue] = useState("");
-  const [clipOffscreen, setClipOffscreen] = useState(false);
-  const [displayMode, setDisplayMode] = useState<"all" | "best">("best");
-
-  const chartRef = useRef<ReactECharts>(null);
-  const [zoomState, setZoomState] = useState<Array<{ startValue?: number; endValue?: number }>>([]);
-  const [legendSelected, setLegendSelected] = useState<Record<string, boolean>>({});
-
-  // Local state for axis input fields (not applied until button clicked)
-  const [xStartInput, setXStartInput] = useState("");
-  const [xEndInput, setXEndInput] = useState("");
-  const [yMinInput, setYMinInput] = useState("");
-  const [yMaxInput, setYMaxInput] = useState("");
-
-  // Capture zoom state when it changes (using values, not percentages)
-  const onDataZoom = useCallback(() => {
-    const chartInstance = chartRef.current?.getEchartsInstance();
-    if (chartInstance) {
-      const opt = chartInstance.getOption() as { dataZoom?: Array<{ startValue?: number; endValue?: number }> };
-      if (opt.dataZoom) {
-        setZoomState(opt.dataZoom.map((dz) => ({
-          startValue: dz.startValue,
-          endValue: dz.endValue,
-        })));
-        // Sync input fields with current zoom
-        if (opt.dataZoom[0]?.startValue) {
-          setXStartInput(new Date(opt.dataZoom[0].startValue).toISOString().split("T")[0]);
-        }
-        if (opt.dataZoom[0]?.endValue) {
-          setXEndInput(new Date(opt.dataZoom[0].endValue).toISOString().split("T")[0]);
-        }
-        if (opt.dataZoom[1]?.startValue !== undefined) {
-          setYMinInput(formatMicrosecondsNum(opt.dataZoom[1].startValue).toString());
-        }
-        if (opt.dataZoom[1]?.endValue !== undefined) {
-          setYMaxInput(formatMicrosecondsNum(opt.dataZoom[1].endValue).toString());
-        }
-      }
-    }
-  }, []);
-
-  // Track legend selection changes so toggled-off series stay off across re-renders
-  const onLegendSelectChanged = useCallback((params: { selected: Record<string, boolean> }) => {
-    setLegendSelected(params.selected);
-  }, []);
-
-  // Clear saved zoom state and legend selection when restore is triggered
-  const onRestore = useCallback(() => {
-    setZoomState([]);
-    setLegendSelected({});
-    setXStartInput("");
-    setXEndInput("");
-    setYMinInput("");
-    setYMaxInput("");
-  }, []);
-
-  // Memoize effectiveGpuType for the click handler - defined before onChartClick uses it
-  const effectiveGpuType = useMemo(() => {
-    const fastestTrendGpuTypes = fastestTrendData?.time_series ? Object.keys(fastestTrendData.time_series) : [];
-    const gpuTypesFromUsers = data?.time_series ? Object.keys(data.time_series) : [];
-    const gpuTypesFromCustom = customData?.time_series ? Object.keys(customData.time_series) : [];
-    const allGpuTypes = [...new Set([...gpuTypesFromUsers, ...gpuTypesFromCustom, ...fastestTrendGpuTypes])].sort(compareGpuTypes);
-    return selectedGpuType || allGpuTypes[0] || "";
-  }, [selectedGpuType, data, customData, fastestTrendData]);
-
-  // Simple click handler - just set the selected submission
-  // Also collects all datapoints from the series for navigation
-  const onChartClick = useCallback(
-    (params: {
-      componentType: string;
-      seriesName: string;
-      seriesIndex: number;
-      dataIndex: number;
-      data: ChartDataPoint;
-      value: [number, number];
-    }) => {
-      if (!isCodeViewingAllowed) return;
-      if (params.componentType !== "series") return;
-      if (!params.data?.submission_id) return;
-
-      // Check if this is from the Fastest trend series
-      const isFastest = params.seriesName === FASTEST_TREND_LABEL;
-
-      // Get the chart instance to access all series data
-      const chartInstance = chartRef.current?.getEchartsInstance();
-      if (!chartInstance) return;
-
-      const option = chartInstance.getOption();
-      const allSeries = option?.series as Array<{
-        name: string;
-        data: Array<ChartDataPoint>;
-      }>;
-      const clickedSeries = allSeries?.[params.seriesIndex];
-
-          if (clickedSeries?.data) {
-            // Build navigation items from all points in this series (preserve original order)
-            const navItems: NavigationItem[] = clickedSeries.data
-              .filter(
-                (d): d is ChartDataPoint & { submission_id: number } =>
-                  typeof d.submission_id === "number"
-              )
-              .map((d) => ({
-                submissionId: d.submission_id,
-                userName: d.user_name || params.seriesName || "Unknown",
-                fileName: `submission_${d.submission_id}.py`,
-                timestamp: d.value[0],
-                score: d.value[1],
-                originalTimestamp: d.originalTimestamp,
-              }));
-
-            // Use dataIndex directly since it corresponds to the clicked point's position
-            const clickedIndex = params.dataIndex;
-
-            // Set the selected submission using the navItem at clicked index
-            if (clickedIndex >= 0 && clickedIndex < navItems.length) {
-              const item = navItems[clickedIndex];
-              const submission: SelectedSubmission = {
-                submissionId: item.submissionId,
-                userName: item.userName,
-                fileName: item.fileName,
-                isFastest,
-                timestamp: item.timestamp,
-                score: item.score,
-                originalTimestamp: item.originalTimestamp,
-              };
-              openSubmission(submission, navItems, clickedIndex, leaderboardId);
-              return;
-            }
-          }
-
-          // Fallback: create a single-item navigation
-          const fallbackSubmission: SelectedSubmission = {
-            submissionId: params.data.submission_id,
-            userName: params.data.user_name || params.seriesName || "Unknown",
-            fileName: `submission_${params.data.submission_id}.py`,
-            isFastest,
-            timestamp: params.value[0],
-            score: params.value[1],
-            originalTimestamp: params.data.originalTimestamp,
-          };
-          const fallbackNavItems: NavigationItem[] = [{
-            submissionId: params.data.submission_id,
-            userName: params.data.user_name || params.seriesName || "Unknown",
-            fileName: `submission_${params.data.submission_id}.py`,
-            timestamp: params.value[0],
-            score: params.value[1],
-            originalTimestamp: params.data.originalTimestamp,
-          }];
-          openSubmission(fallbackSubmission, fallbackNavItems, 0, leaderboardId);
-    },
-    [isCodeViewingAllowed, leaderboardId, openSubmission]
+  const [selected, setSelected] = useState<TrendOption[]>(() =>
+    (defaultUsers ?? []).map((user) => ({ kind: "user", userId: user.userId, label: user.username })),
   );
+  const [selectedGpu, setSelectedGpu] = useState<string | null>(defaultGpuType ?? null);
+  const [userTrend, setUserTrend] = useState<UserTrendAnswer | null>(null);
+  const [customTrends, setCustomTrends] = useState<GpuTrends | null>(null);
+  const [fastestTrends, setFastestTrends] = useState<GpuTrends | null>(null);
+  const [searchInput, setSearchInput] = useState("");
+  const [search, setSearch] = useState<{ results: UserSearchResult[]; loading: boolean }>({ results: [], loading: false });
+  const [view, setView] = useState<ChartView>(INITIAL_VIEW);
 
-  const chartEvents = useMemo(
-    () => ({
-      datazoom: onDataZoom,
-      restore: onRestore,
-      legendselectchanged: onLegendSelectChanged,
-      ...(isCodeViewingAllowed && { click: onChartClick }),
-    }),
-    [onDataZoom, onRestore, onLegendSelectChanged, isCodeViewingAllowed, onChartClick]
-  );
-
-  // Fetch custom trend data on mount
   useEffect(() => {
-    const loadCustomData = async () => {
-      try {
-        const result = await fetchCustomTrend(leaderboardId);
-        setCustomData(result);
-      } catch (err) {
-        console.error("Failed to load custom trend data:", err);
-      }
-    };
-    loadCustomData();
+    let live = true;
+    void fetchCustomTrend(leaderboardId).then(
+      (response) => { if (live) setCustomTrends(parseCustomTrend(response)); },
+      (err: unknown) => { console.error("Failed to load custom trend data:", err); },
+    );
+    void fetchFastestTrend(leaderboardId).then(
+      (response) => { if (live) setFastestTrends(parseFastestTrend(response)); },
+      (err: unknown) => { console.error("Failed to load fastest trend data:", err); },
+    );
+    return () => { live = false; };
   }, [leaderboardId]);
 
-  // Fetch fastest trend data on mount
   useEffect(() => {
-    const loadFastestTrend = async () => {
-      try {
-        const result = await fetchFastestTrend(leaderboardId);
-        setFastestTrendData(result);
-      } catch (err) {
-        console.error("Failed to load fastest trend data:", err);
-      }
-    };
-    loadFastestTrend();
-  }, [leaderboardId]);
-
-  // Build combined options: users + custom entries
-  // Custom entries are identified by id starting with "custom_"
-  // Sort all options alphabetically by label
-  const combinedOptions: TrendOption[] = [
-    ...userOptions.map((u) => ({
-      id: u.user_id,
-      label: u.username,
-    })),
-    ...(customData?.time_series?.[selectedGpuType]
-      ? Object.keys(customData.time_series[selectedGpuType]).map((model) => ({
-          id: `custom_${model}`,
-          label: `${CUSTOM_ENTRY_PREFIX} - ${model}`,
-        }))
-      : []),
-  ].sort((a, b) => a.label.localeCompare(b.label));
-
-  const loadData = useCallback(
-    async (userIds: string[]) => {
-      if (userIds.length === 0) {
-        setData(null);
-        setSelectedGpuType("");
-        return;
-      }
-      setLoading(true);
-      setError(null);
-      try {
-        const result = await fetchUserTrend(leaderboardId, userIds);
-        setData(result);
-        // Set default GPU type to the one with the most unique users
-        const gpuTypes = Object.keys(result.time_series || {}).sort(compareGpuTypes);
-        if (gpuTypes.length > 0 && !gpuTypes.includes(selectedGpuType)) {
-          // Count unique users per GPU type
-          let maxUsers = 0;
-          let defaultGpu = gpuTypes[0];
-          for (const gpuType of gpuTypes) {
-            const gpuData = result.time_series[gpuType];
-            const userCount = gpuData ? Object.keys(gpuData).length : 0;
-            if (userCount > maxUsers) {
-              maxUsers = userCount;
-              defaultGpu = gpuType;
-            }
-          }
-          setSelectedGpuType(defaultGpu);
-        }
-      } catch (err: unknown) {
-        setError(err instanceof Error ? err.message : "Failed to load data");
-      } finally {
-        setLoading(false);
-      }
-    },
-    [leaderboardId, selectedGpuType]
-  );
-
-  // Load initial suggestions on mount (first 5 alphabetically)
-  useEffect(() => {
-    const loadInitialUsers = async () => {
-      setSearchLoading(true);
-      try {
-        const result = await searchUsers(leaderboardId, "", 5);
-        setUserOptions(result.users);
-      } catch (err) {
-        console.error("Failed to load initial users:", err);
-      } finally {
-        setSearchLoading(false);
-      }
-    };
-    loadInitialUsers();
-  }, [leaderboardId]);
-
-  // Load data for default users when they arrive (only when defaultUsers changes)
-  useEffect(() => {
-    if (defaultUsers && defaultUsers.length > 0) {
-      // Update selected options when defaults arrive
-      setSelectedOptions(defaultUsers.map((user) => ({
-        id: user.userId,
-        label: user.username,
-      })));
-      // Fetch data for the default users
-      const userIds = defaultUsers.map((u) => u.userId);
-      fetchUserTrend(leaderboardId, userIds).then((result) => {
-        setData(result);
-      }).catch((err) => {
-        console.error("Failed to load default users data:", err);
-      });
+    const userIds: string[] = [];
+    for (const option of selected) {
+      if (option.kind === "user") userIds.push(option.userId);
     }
-  }, [defaultUsers, leaderboardId]);
+    if (userIds.length === 0) return;
+    let live = true;
+    void fetchUserTrend(leaderboardId, userIds).then(
+      (response) => {
+        if (!live) return;
+        const trends = parseUserTrend(response);
+        setUserTrend({ request: selected, result: { status: "loaded", trends } });
+        // Keep the chosen GPU if these users have data on it, else the one covering the most users.
+        const gpuTypes = trends.map((entry) => entry.gpuType).sort(compareGpuTypes);
+        setSelectedGpu((current) =>
+          current !== null && gpuTypes.includes(current) ? current : gpuWithMostUsers(trends, gpuTypes) ?? current,
+        );
+      },
+      (err: unknown) => {
+        if (!live) return;
+        const message = err instanceof Error ? err.message : "Failed to load data";
+        setUserTrend({ request: selected, result: { status: "error", message } });
+      },
+    );
+    return () => { live = false; };
+  }, [leaderboardId, selected]);
 
-  // Update GPU type when defaultGpuType changes
   useEffect(() => {
-    if (defaultGpuType) {
-      setSelectedGpuType(defaultGpuType);
-    }
-  }, [defaultGpuType]);
-
-  // Search users when input changes
-  useEffect(() => {
-    const searchTimeout = setTimeout(async () => {
-      setSearchLoading(true);
-      try {
-        const result = await searchUsers(leaderboardId, inputValue);
-        setUserOptions(result.users);
-      } catch (err) {
-        console.error("Failed to search users:", err);
-      } finally {
-        setSearchLoading(false);
-      }
-    }, 300);
-
-    return () => clearTimeout(searchTimeout);
-  }, [inputValue, leaderboardId]);
-
-  // Helper to check if option is a custom entry (id starts with "custom_")
-  const isCustomEntry = (opt: TrendOption) => opt.id.startsWith("custom_");
-
-  const handleOptionSelectionChange = (
-    _event: React.SyntheticEvent,
-    newValue: TrendOption[]
-  ) => {
-    setSelectedOptions(newValue);
-    const userIds = newValue
-      .filter((opt) => !isCustomEntry(opt))
-      .map((opt) => opt.id);
-    loadData(userIds);
-  };
-
-  // Reset to top 5 users for current GPU type
-  const handleReset = async () => {
-    if (!rankings || !selectedGpuType) return;
-
-    const gpuRankings = rankings[selectedGpuType];
-    if (!gpuRankings || gpuRankings.length === 0) return;
-
-    setResetting(true);
-    try {
-      // Get top 5 users for this GPU type
-      const topUserNames = gpuRankings
-        .slice(0, 5)
-        .map((r) => r.user_name)
-        .filter(Boolean);
-
-      if (topUserNames.length === 0) return;
-
-      // Search for each user by username to get their user_id
-      const userPromises = topUserNames.map((userName: string) =>
-        searchUsers(leaderboardId, userName, 1)
+    let live = true;
+    const timeout = setTimeout(() => {
+      setSearch((current) => ({ ...current, loading: true }));
+      void searchUsers(leaderboardId, searchInput).then(
+        (response) => { if (live) setSearch({ results: response.users, loading: false }); },
+        (err: unknown) => {
+          console.error("Failed to search users:", err);
+          if (live) setSearch((current) => ({ ...current, loading: false }));
+        },
       );
-      const results = await Promise.all(userPromises);
+    }, 300);
+    return () => {
+      live = false;
+      clearTimeout(timeout);
+    };
+  }, [leaderboardId, searchInput]);
 
-      const foundUsers = results
-        .filter((result) => result.users && result.users.length > 0)
-        .map((result) => ({
-          id: result.users[0].user_id,
-          label: result.users[0].username,
-        }));
+  // ---- Derived state ----
+  const hasUserSelection = selected.some((option) => option.kind === "user");
+  const hasCustomSelection = selected.some((option) => option.kind === "custom");
+  const userResult: UserTrendResult | { status: "idle" } | { status: "loading" } = !hasUserSelection
+    ? { status: "idle" }
+    : userTrend === null || userTrend.request !== selected
+      ? { status: "loading" }
+      : userTrend.result;
+  const userTrends = userResult.status === "loaded" ? userResult.trends : null;
 
-      setSelectedOptions(foundUsers);
-      const userIds = foundUsers.map((u) => u.id);
-      loadData(userIds);
-    } catch (err) {
-      console.error("Failed to reset to top users:", err);
-    } finally {
-      setResetting(false);
+  const gpuTypes: string[] = [];
+  for (const trends of [userTrends, customTrends, fastestTrends]) {
+    for (const entry of trends ?? []) {
+      if (!gpuTypes.includes(entry.gpuType)) gpuTypes.push(entry.gpuType);
     }
+  }
+  gpuTypes.sort(compareGpuTypes);
+  const gpu = selectedGpu !== null && gpuTypes.includes(selectedGpu) ? selectedGpu : elementAt(gpuTypes, 0) ?? null;
+
+  const userLines = linesForGpu(userTrends, gpu);
+  const customLines = linesForGpu(customTrends, gpu);
+  const lines: TrendLine[] = [...userLines];
+  for (const option of selected) {
+    if (option.kind !== "custom") continue;
+    const line = customLines.find((l) => l.source.kind === "custom" && l.source.model === option.model);
+    if (line !== undefined) lines.push(line);
+  }
+  lines.push(...linesForGpu(fastestTrends, gpu));
+  const series = buildSeries(lines, view.mode);
+
+  const options: TrendOption[] = search.results.map((user) => ({ kind: "user", userId: user.user_id, label: user.username }));
+  for (const line of customLines) {
+    if (line.source.kind === "custom") options.push({ kind: "custom", model: line.source.model, label: line.name });
+  }
+  options.sort((a, b) => a.label.localeCompare(b.label));
+
+  const topRankings = gpu === null ? undefined : rankings?.[gpu];
+  const loadTopFive = () => {
+    const top: TrendOption[] = [];
+    for (const entry of (topRankings ?? []).slice(0, 5)) {
+      if (entry.user_id !== "" && entry.user_name !== "") {
+        top.push({ kind: "user", userId: entry.user_id, label: entry.user_name });
+      }
+    }
+    if (top.length > 0) setSelected(top);
   };
 
-  // Get selected users and custom entries separately
-  const selectedUsers = selectedOptions.filter((opt) => !isCustomEntry(opt));
-  const selectedCustomEntries = selectedOptions.filter((opt) => isCustomEntry(opt));
+  const shownInputs = { ...zoomInputs(view.zoom), ...view.drafts };
+  const setDraft = (field: keyof AxisInputs, value: string) =>
+    setView((v) => ({ ...v, drafts: { ...v.drafts, [field]: value } }));
 
-  // GPU types from user data or custom data
-  const gpuTypesFromUsers = data?.time_series ? Object.keys(data.time_series) : [];
-  const gpuTypesFromCustom = customData?.time_series ? Object.keys(customData.time_series) : [];
-  const gpuTypes = [...new Set([...gpuTypesFromUsers, ...gpuTypesFromCustom])].sort(compareGpuTypes);
+  let message: ReactNode = null;
+  if (selected.length === 0 && fastestTrends === null) {
+    message = <Typography color="text.secondary">Select users to view their performance trends</Typography>;
+  } else if (userResult.status === "loading") {
+    message = <CircularProgress />;
+  } else if (userResult.status === "error") {
+    message = <Typography color="error">{userResult.message}</Typography>;
+  } else if (!hasCustomSelection && fastestTrends === null && (userTrends === null || userTrends.length === 0)) {
+    message = <Typography color="text.secondary">No data available for selected users</Typography>;
+  } else if (!hasCustomSelection && fastestTrends === null && userLines.length === 0) {
+    message = <Typography color="text.secondary">No {gpu} data available for selected users</Typography>;
+  }
 
-  // Apply axis range from input fields
-  const handleApplyAxisRange = () => {
-    const newZoomState: Array<{ startValue?: number; endValue?: number }> = [{}, {}, {}, {}];
-
-    // Apply X-axis values
-    if (xStartInput) {
-      const date = new Date(xStartInput);
-      if (!isNaN(date.getTime())) {
-        newZoomState[0].startValue = date.getTime();
-        newZoomState[2].startValue = date.getTime();
-      }
-    }
-    if (xEndInput) {
-      const date = new Date(xEndInput);
-      if (!isNaN(date.getTime())) {
-        newZoomState[0].endValue = date.getTime();
-        newZoomState[2].endValue = date.getTime();
-      }
-    }
-
-    // Apply Y-axis values
-    if (yMinInput) {
-      const value = parseFloat(yMinInput) / 1_000_000;
-      if (!isNaN(value)) {
-        newZoomState[1].startValue = value;
-        newZoomState[3].startValue = value;
-      }
-    }
-    if (yMaxInput) {
-      const value = parseFloat(yMaxInput) / 1_000_000;
-      if (!isNaN(value)) {
-        newZoomState[1].endValue = value;
-        newZoomState[3].endValue = value;
-      }
-    }
-
-    setZoomState(newZoomState);
+  // Event handlers close over this render's `series`, which is what ECharts is showing: a
+  // click's indices and a zoom's percents refer to it. echarts-for-react rebinds handlers
+  // with off/on when their identity changes (no re-init), so no memoization is needed.
+  const chartEvents = {
+    datazoom: (event: unknown) => {
+      const items = parseDataZoomEvent(event);
+      setView((v) => ({ ...v, zoom: applyZoomEvent(v.zoom, items, series, v.legend, v.clip), drafts: {} }));
+    },
+    // ECharts boundary: its documented legendselectchanged payload.
+    legendselectchanged: (event: { selected: LegendSelection }) => {
+      setView((v) => ({ ...v, legend: event.selected }));
+    },
+    restore: () => {
+      setView((v) => ({ ...v, zoom: NO_ZOOM, legend: {}, drafts: {} }));
+    },
+    ...(isCodeViewingAllowed && {
+      // ECharts boundary: its documented click payload.
+      click: (event: ECElementEvent) => {
+        if (event.componentType !== "series" || event.seriesIndex === undefined) return;
+        const clicked = elementAt(series, event.seriesIndex);
+        if (clicked === undefined) return;
+        const navigation = submissionNavigation(clicked, event.dataIndex);
+        if (navigation === null) return;
+        openSubmission(navigation.submission, navigation.navItems, navigation.index, leaderboardId);
+      },
+    }),
   };
 
-  const renderSearchInput = () => (
-    <Box sx={{ mb: 2, display: "flex", gap: 2, alignItems: "flex-start" }}>
-      <Autocomplete
-        multiple
-        openOnFocus
-        filterSelectedOptions
-        options={combinedOptions}
-        value={selectedOptions}
-        onChange={handleOptionSelectionChange}
-        inputValue={inputValue}
-        onInputChange={(_event, newInputValue) => setInputValue(newInputValue)}
-        getOptionLabel={(option) => option.label}
-        isOptionEqualToValue={(option, value) => option.id === value.id}
-        loading={searchLoading}
-        renderInput={(params) => (
-          <TextField
-            {...params}
-            label="Contestant Search"
-            placeholder="Type to search for contestants"
-            size="small"
-            slotProps={{
-              input: {
-                ...params.InputProps,
-                endAdornment: (
-                  <>
-                    {searchLoading ? (
-                      <CircularProgress color="inherit" size={20} />
-                    ) : null}
-                    {params.InputProps.endAdornment}
-                  </>
-                ),
-              },
-            }}
-          />
-        )}
-        renderTags={(value, getTagProps) =>
-          value.map((option, index) => {
-            const { key, ...tagProps } = getTagProps({ index });
-            return (
-              <Chip
-                key={key}
-                label={option.label}
-                size="small"
-                {...tagProps}
-              />
-            );
-          })
-        }
-        renderOption={(props, option) => {
-          const { key, ...restProps } = props;
-          return (
-            <li key={key} {...restProps}>
+  return (
+    <Box>
+      <Box sx={{ mb: 2, display: "flex", gap: 2, alignItems: "flex-start" }}>
+        <Autocomplete
+          multiple
+          openOnFocus
+          filterSelectedOptions
+          options={options}
+          value={selected}
+          onChange={(_event, value) => setSelected(value)}
+          inputValue={searchInput}
+          onInputChange={(_event, value) => setSearchInput(value)}
+          getOptionLabel={(option) => option.label}
+          getOptionKey={optionKey}
+          isOptionEqualToValue={(option, value) => optionKey(option) === optionKey(value)}
+          loading={search.loading}
+          renderInput={(params) => (
+            <TextField
+              id={params.id}
+              disabled={params.disabled}
+              fullWidth={params.fullWidth}
+              label="Contestant Search"
+              placeholder="Type to search for contestants"
+              size="small"
+              slotProps={{
+                inputLabel: params.InputLabelProps,
+                htmlInput: params.inputProps,
+                input: {
+                  ...params.InputProps,
+                  endAdornment: (
+                    <>
+                      {search.loading ? <CircularProgress color="inherit" size={20} /> : null}
+                      {params.InputProps.endAdornment}
+                    </>
+                  ),
+                },
+              }}
+            />
+          )}
+          renderTags={(value, getTagProps) =>
+            value.map((option, index) => {
+              const { key, ...tagProps } = getTagProps({ index });
+              return <Chip key={key} label={option.label} size="small" {...tagProps} />;
+            })
+          }
+          // MUI types the option's `key` as any; it's a React key (from getOptionKey).
+          renderOption={({ key, ...props }: HTMLAttributes<HTMLLIElement> & { key: Key }, option) => (
+            <li key={key} {...props}>
               <Typography variant="body2">{option.label}</Typography>
             </li>
-          );
-        }}
-        noOptionsText="No contestants found"
-        slotProps={{
-          listbox: { style: { maxHeight: 300 } },
-        }}
-        sx={{ minWidth: 350, flexGrow: 1, maxWidth: 500 }}
-      />
-      {gpuTypes.length > 0 && (
-        <FormControl size="small" sx={{ minWidth: 120 }}>
-          <InputLabel>GPU Type</InputLabel>
-          <Select
-            value={selectedGpuType}
-            label="GPU Type"
-            onChange={(e) => setSelectedGpuType(e.target.value)}
+          )}
+          noOptionsText="No contestants found"
+          slotProps={{ listbox: { style: { maxHeight: 300 } } }}
+          sx={{ minWidth: 350, flexGrow: 1, maxWidth: 500 }}
+        />
+        {gpu !== null && (
+          <FormControl size="small" sx={{ minWidth: 120 }}>
+            <InputLabel>GPU Type</InputLabel>
+            <Select value={gpu} label="GPU Type" onChange={(e) => setSelectedGpu(e.target.value)}>
+              {gpuTypes.map((gpuType) => (
+                <MenuItem key={gpuType} value={gpuType}>
+                  {gpuType}
+                </MenuItem>
+              ))}
+            </Select>
+          </FormControl>
+        )}
+        {rankings != null && gpu !== null && (
+          <Button
+            variant="outlined"
+            size="small"
+            onClick={loadTopFive}
+            disabled={userResult.status === "loading"}
+            sx={{ height: 40 }}
           >
-            {gpuTypes.map((gpuType) => (
-              <MenuItem key={gpuType} value={gpuType}>
-                {gpuType}
-              </MenuItem>
-            ))}
-          </Select>
-        </FormControl>
-      )}
-      {rankings && selectedGpuType && (
-        <Button
-          variant="outlined"
-          size="small"
-          onClick={handleReset}
-          disabled={resetting}
-          sx={{ height: 40 }}
-        >
-          {resetting ? "Loading..." : " Load Top 5 "}
-        </Button>
-      )}
+            {userResult.status === "loading" ? "Loading..." : " Load Top 5 "}
+          </Button>
+        )}
         <RadioGroup
-          value={displayMode}
-          onChange={(e) => setDisplayMode(e.target.value as "all" | "best")}
+          value={view.mode}
+          onChange={(e) => {
+            const mode = e.target.value;
+            switch (mode) {
+              case "best":
+              case "all":
+                setView((v) => ({ ...v, mode }));
+                break;
+              default:
+                break;
+            }
+          }}
           sx={{ ml: 1 }}
         >
           <FormControlLabel
@@ -716,516 +404,96 @@ export default function UserTrendChart({ leaderboardId, defaultUsers, defaultGpu
             slotProps={{ typography: { variant: "body2" } }}
           />
         </RadioGroup>
-      <Box sx={{ display: "flex", flexDirection: "column", ml: 1 }}>
-        <FormControlLabel
-          control={
-            <Switch
-              checked={clipOffscreen}
-              onChange={(e) => setClipOffscreen(e.target.checked)}
-              size="small"
-            />
-          }
-          label="Clip offscreen"
-          slotProps={{ typography: { variant: "body2" } }}
-        />
-      </Box>
-    </Box>
-  );
-
-  if (selectedUsers.length === 0 && selectedCustomEntries.length === 0 && !fastestTrendData) {
-    return (
-      <Box>
-        {renderSearchInput()}
-        <Box
-          display="flex"
-          justifyContent="center"
-          alignItems="center"
-          minHeight={400}
-        >
-          <Typography color="text.secondary">
-            Select users to view their performance trends
-          </Typography>
-        </Box>
-      </Box>
-    );
-  }
-
-  if (loading) {
-    return (
-      <Box>
-        {renderSearchInput()}
-        <Box
-          display="flex"
-          justifyContent="center"
-          alignItems="center"
-          minHeight={400}
-        >
-          <CircularProgress />
-        </Box>
-      </Box>
-    );
-  }
-
-  if (error) {
-    return (
-      <Box>
-        {renderSearchInput()}
-        <Box
-          display="flex"
-          justifyContent="center"
-          alignItems="center"
-          minHeight={400}
-        >
-          <Typography color="error">{error}</Typography>
-        </Box>
-      </Box>
-    );
-  }
-
-  // When only custom entries are selected, we don't need user data
-  const hasUserData = data?.time_series && Object.keys(data.time_series).length > 0;
-  const hasCustomSelection = selectedCustomEntries.length > 0;
-
-  if (!hasUserData && !hasCustomSelection && !fastestTrendData) {
-    return (
-      <Box>
-        {renderSearchInput()}
-        <Box
-          display="flex"
-          justifyContent="center"
-          alignItems="center"
-          minHeight={400}
-        >
-          <Typography color="text.secondary">
-            No data available for selected users
-          </Typography>
-        </Box>
-      </Box>
-    );
-  }
-
-  // effectiveGpuType is already defined via useMemo at the top of the component
-  const gpuData = data?.time_series?.[effectiveGpuType] || {};
-
-  if (Object.keys(gpuData).length === 0 && !hasCustomSelection && !fastestTrendData) {
-    return (
-      <Box>
-        {renderSearchInput()}
-        <Box
-          display="flex"
-          justifyContent="center"
-          alignItems="center"
-          minHeight={400}
-        >
-          <Typography color="text.secondary">
-            No {effectiveGpuType} data available for selected users
-          </Typography>
-        </Box>
-      </Box>
-    );
-  }
-
-  const series: Array<Record<string, unknown>> = [];
-
-  // Calculate global end date (latest submission across all users) for "best" display mode
-  let globalEndDate: Date | undefined;
-  if (displayMode === "best") {
-    let maxTimestamp = 0;
-
-    // Check user data
-    Object.values(gpuData).forEach((dataPoints) => {
-      dataPoints.forEach((point) => {
-        const timestamp = new Date(point.submission_time).getTime();
-        if (timestamp > maxTimestamp) {
-          maxTimestamp = timestamp;
-        }
-      });
-    });
-
-    // Check custom data
-    if (selectedCustomEntries.length > 0 && customData?.time_series?.[effectiveGpuType]) {
-      const customGpuData = customData.time_series[effectiveGpuType];
-      selectedCustomEntries.forEach((opt) => {
-        const model = opt.id.replace("custom_", "");
-        const customDataPoints = customGpuData[model];
-        if (customDataPoints) {
-          customDataPoints.forEach((point) => {
-            const timestamp = new Date(point.submission_time).getTime();
-            if (timestamp > maxTimestamp) {
-              maxTimestamp = timestamp;
+        <Box sx={{ display: "flex", flexDirection: "column", ml: 1 }}>
+          <FormControlLabel
+            control={
+              <Switch
+                checked={view.clip}
+                onChange={(e) => {
+                  const clip = e.target.checked;
+                  setView((v) => ({ ...v, clip }));
+                }}
+                size="small"
+              />
             }
-          });
-        }
-      });
-    }
-
-    if (maxTimestamp > 0) {
-      globalEndDate = new Date(maxTimestamp);
-    }
-  }
-
-  Object.entries(gpuData).forEach(([userId, dataPoints]) => {
-    const sortedData = [...dataPoints].sort(
-      (a, b) =>
-        new Date(a.submission_time).getTime() -
-        new Date(b.submission_time).getTime()
-    );
-
-    const displayName = sortedData[0]?.user_name || userId;
-    const color = hashStringToColor(userId);
-
-    let chartData = sortedData.map((point) => ({
-      value: [
-        new Date(point.submission_time).getTime(),
-        parseFloat(point.score),
-      ] as [number, number],
-      gpu_type: point.gpu_type,
-      user_name: point.user_name,
-      submission_id: point.submission_id,
-    }));
-
-    // Apply daily best series if display mode is "best"
-    if (displayMode === "best") {
-      chartData = toDailyBestSeries(chartData, globalEndDate);
-    }
-
-    series.push({
-      name: displayName,
-      type: "line",
-      data: chartData,
-      smooth: true,
-      symbol: "circle",
-      symbolSize: 8,
-      lineStyle: {
-        width: 2,
-        color,
-      },
-      itemStyle: {
-        color,
-      },
-    });
-  });
-
-  // Add custom entry series if selected
-  if (selectedCustomEntries.length > 0 && customData?.time_series?.[effectiveGpuType]) {
-    const customGpuData = customData.time_series[effectiveGpuType];
-
-    selectedCustomEntries.forEach((opt) => {
-      const model = opt.id.replace("custom_", "");
-      const customDataPoints = customGpuData[model];
-      if (!customDataPoints || customDataPoints.length === 0) return;
-
-      const sortedCustomData = [...customDataPoints].sort(
-        (a, b) =>
-          new Date(a.submission_time).getTime() -
-          new Date(b.submission_time).getTime()
-      );
-
-      const displayName = `${CUSTOM_ENTRY_PREFIX} - ${model}`;
-      const color = hashStringToColor(`custom_${model}`);
-
-      let chartData = sortedCustomData.map((point) => ({
-        value: [
-          new Date(point.submission_time).getTime(),
-          parseFloat(point.score),
-        ] as [number, number],
-        gpu_type: point.gpu_type,
-        user_name: displayName,
-        submission_id: point.submission_id,
-      }));
-
-      // Apply daily best series if display mode is "best"
-      if (displayMode === "best") {
-        chartData = toDailyBestSeries(chartData, globalEndDate);
-      }
-
-      series.push({
-        name: displayName,
-        type: "line",
-        data: chartData,
-        smooth: true,
-        symbol: "circle",
-        symbolSize: 8,
-        lineStyle: {
-          width: 2,
-          color,
-        },
-        itemStyle: {
-          color,
-        },
-      });
-    });
-  }
-
-  // Add fastest trend series (togglable via the chart legend)
-  if (fastestTrendData?.time_series?.[effectiveGpuType]) {
-    const fastestGpuData = fastestTrendData.time_series[effectiveGpuType];
-    const fastestDataPoints = fastestGpuData.fastest;
-
-    if (fastestDataPoints && fastestDataPoints.length > 0) {
-      const sortedFastestData = [...fastestDataPoints].sort(
-        (a, b) =>
-          new Date(a.submission_time).getTime() -
-          new Date(b.submission_time).getTime()
-      );
-
-      const displayName = FASTEST_TREND_LABEL;
-      const color = "#FFD700"; // Gold color for the fastest trend
-
-      let chartData = sortedFastestData.map((point) => ({
-        value: [
-          new Date(point.submission_time).getTime(),
-          point.score,
-        ] as [number, number],
-        gpu_type: point.gpu_type,
-        user_name: point.user_name,
-        record_holder: point.user_name,
-        submission_id: point.submission_id,
-      }));
-
-      // Apply daily best series if display mode is "best"
-      if (displayMode === "best") {
-        chartData = toDailyBestSeries(chartData, globalEndDate);
-      }
-
-      series.push({
-        name: displayName,
-        type: "line",
-        data: chartData,
-        smooth: true,
-        symbol: "diamond",
-        symbolSize: 10,
-        lineStyle: {
-          width: 3,
-          color,
-          type: "solid",
-        },
-        itemStyle: {
-          color,
-        },
-        z: 10, // Ensure it's drawn on top
-      });
-    }
-  }
-
-  const chartTitle = `Performance Trend (${selectedGpuType})`;
-
-  const filterMode = clipOffscreen ? "filter" as const : "none" as const;
-
-  // Build dataZoom with preserved zoom state
-  const dataZoom = [
-    {
-      type: "inside" as const,
-      xAxisIndex: 0,
-      filterMode,
-      ...(zoomState[0]?.startValue !== undefined && { startValue: zoomState[0].startValue }),
-      ...(zoomState[0]?.endValue !== undefined && { endValue: zoomState[0].endValue }),
-    },
-    {
-      type: "inside" as const,
-      yAxisIndex: 0,
-      filterMode,
-      ...(zoomState[1]?.startValue !== undefined && { startValue: zoomState[1].startValue }),
-      ...(zoomState[1]?.endValue !== undefined && { endValue: zoomState[1].endValue }),
-    },
-    {
-      type: "slider" as const,
-      xAxisIndex: 0,
-      filterMode,
-      bottom: 40,
-      height: 20,
-      showDataShadow: false,
-      borderColor: isDark ? "#555" : "#ccc",
-      backgroundColor: isDark ? "#333" : "#f5f5f5",
-      fillerColor: isDark ? "rgba(100,100,100,0.3)" : "rgba(200,200,200,0.3)",
-      handleStyle: {
-        color: isDark ? "#888" : "#aaa",
-      },
-      textStyle: {
-        color: textColor,
-      },
-      ...(zoomState[2]?.startValue !== undefined && { startValue: zoomState[2].startValue }),
-      ...(zoomState[2]?.endValue !== undefined && { endValue: zoomState[2].endValue }),
-    },
-    {
-      type: "slider" as const,
-      yAxisIndex: 0,
-      filterMode,
-      right: 10,
-      width: 20,
-      showDataShadow: false,
-      borderColor: isDark ? "#555" : "#ccc",
-      backgroundColor: isDark ? "#333" : "#f5f5f5",
-      fillerColor: isDark ? "rgba(100,100,100,0.3)" : "rgba(200,200,200,0.3)",
-      handleStyle: {
-        color: isDark ? "#888" : "#aaa",
-      },
-      textStyle: {
-        color: textColor,
-      },
-      ...(zoomState[3]?.startValue !== undefined && { startValue: zoomState[3].startValue }),
-      ...(zoomState[3]?.endValue !== undefined && { endValue: zoomState[3].endValue }),
-    },
-  ];
-
-  const option = {
-    title: {
-      text: chartTitle,
-      left: "center",
-      textStyle: {
-        fontSize: 16,
-        fontWeight: "bold",
-        color: textColor,
-      },
-    },
-    toolbox: {
-      feature: {
-        dataZoom: {
-          yAxisIndex: 0,
-          title: { zoom: "Box Zoom", back: "Reset Zoom" },
-        },
-        restore: { title: "Reset All" },
-        saveAsImage: { title: "Save as Image" },
-      },
-      right: 80,
-      top: 10,
-      iconStyle: {
-        borderColor: textColor,
-      },
-      emphasis: {
-        iconStyle: {
-          borderColor: isDark ? "#fff" : "#000",
-        },
-      },
-    },
-    tooltip: {
-      trigger: "item",
-      formatter: formatTrendTooltip,
-    },
-    legend: {
-      data: series.map((s) => s.name),
-      bottom: 0,
-      textStyle: {
-        color: textColor,
-      },
-      ...(Object.keys(legendSelected).length > 0 && { selected: legendSelected }),
-    },
-    grid: {
-      left: "5%",
-      right: 60,
-      bottom: 100,
-      top: "15%",
-      containLabel: true,
-    },
-    xAxis: {
-      type: "time",
-      name: "Submission Time",
-      nameLocation: "middle",
-      nameGap: 30,
-      nameTextStyle: {
-        color: textColor,
-      },
-      axisLabel: {
-        color: textColor,
-        formatter: (value: number) => {
-          const date = new Date(value);
-          return `${date.getMonth() + 1}/${date.getDate()}`;
-        },
-      },
-      axisLine: {
-        lineStyle: {
-          color: textColor,
-        },
-      },
-    },
-    yAxis: {
-      type: "value",
-      name: "Score (lower is better)",
-      nameLocation: "middle",
-      nameGap: 90,
-      nameTextStyle: {
-        color: textColor,
-      },
-      axisLabel: {
-        color: textColor,
-        formatter: (value: number) => `${formatMicrosecondsNum(value)}μs`,
-      },
-      axisLine: {
-        lineStyle: {
-          color: textColor,
-        },
-      },
-      splitLine: {
-        lineStyle: {
-          color: isDark ? "#444" : "#ccc",
-        },
-      },
-    },
-    dataZoom,
-    series,
-  };
-
-  return (
-    <Box>
-      {renderSearchInput()}
-      <ReactECharts
-        echarts={echarts}
-        ref={chartRef}
-        option={option}
-        style={{ height: 500 }}
-        notMerge={false}
-        onEvents={chartEvents}
-      />
-      <Stack direction="row" spacing={2} sx={{ mt: 2, alignItems: "center", flexWrap: "wrap" }}>
-        <Typography variant="body2" color="text.secondary">
-          X-Axis (Date):
-        </Typography>
-        <TextField
-          label="Start"
-          type="date"
-          size="small"
-          value={xStartInput}
-          onChange={(e) => setXStartInput(e.target.value)}
-          slotProps={{ inputLabel: { shrink: true } }}
-          sx={{ width: 150 }}
-        />
-        <TextField
-          label="End"
-          type="date"
-          size="small"
-          value={xEndInput}
-          onChange={(e) => setXEndInput(e.target.value)}
-          slotProps={{ inputLabel: { shrink: true } }}
-          sx={{ width: 150 }}
-        />
-        <Typography variant="body2" color="text.secondary" sx={{ ml: 2 }}>
-          Y-Axis (μs):
-        </Typography>
-        <TextField
-          label="Min"
-          type="number"
-          size="small"
-          value={yMinInput}
-          onChange={(e) => setYMinInput(e.target.value)}
-          sx={{ width: 120 }}
-        />
-        <TextField
-          label="Max"
-          type="number"
-          size="small"
-          value={yMaxInput}
-          onChange={(e) => setYMaxInput(e.target.value)}
-          sx={{ width: 120 }}
-        />
-        <Button
-          variant="contained"
-          size="small"
-          onClick={handleApplyAxisRange}
-          sx={{ height: 40 }}
-        >
-          Apply
-        </Button>
-      </Stack>
+            label="Clip offscreen"
+            slotProps={{ typography: { variant: "body2" } }}
+          />
+        </Box>
+      </Box>
+      {message !== null || gpu === null ? (
+        <Box display="flex" justifyContent="center" alignItems="center" minHeight={400}>
+          {message}
+        </Box>
+      ) : (
+        <>
+          <ReactECharts
+            echarts={echarts}
+            option={buildTrendChartOption(series, {
+              gpuType: gpu,
+              zoom: view.zoom,
+              legend: view.legend,
+              clip: view.clip,
+              isDark,
+            })}
+            style={{ height: 500 }}
+            // Series are replaced, not merged by index: otherwise removing a line (or
+            // switching to a GPU with fewer lines) leaves the old line drawn.
+            replaceMerge={["series"]}
+            onEvents={chartEvents}
+          />
+          <Stack direction="row" spacing={2} sx={{ mt: 2, alignItems: "center", flexWrap: "wrap" }}>
+            <Typography variant="body2" color="text.secondary">
+              X-Axis (Date):
+            </Typography>
+            <TextField
+              label="Start"
+              type="date"
+              size="small"
+              value={shownInputs.xStart}
+              onChange={(e) => setDraft("xStart", e.target.value)}
+              slotProps={{ inputLabel: { shrink: true } }}
+              sx={{ width: 150 }}
+            />
+            <TextField
+              label="End"
+              type="date"
+              size="small"
+              value={shownInputs.xEnd}
+              onChange={(e) => setDraft("xEnd", e.target.value)}
+              slotProps={{ inputLabel: { shrink: true } }}
+              sx={{ width: 150 }}
+            />
+            <Typography variant="body2" color="text.secondary" sx={{ ml: 2 }}>
+              Y-Axis (μs):
+            </Typography>
+            <TextField
+              label="Min"
+              type="number"
+              size="small"
+              value={shownInputs.yMin}
+              onChange={(e) => setDraft("yMin", e.target.value)}
+              sx={{ width: 120 }}
+            />
+            <TextField
+              label="Max"
+              type="number"
+              size="small"
+              value={shownInputs.yMax}
+              onChange={(e) => setDraft("yMax", e.target.value)}
+              sx={{ width: 120 }}
+            />
+            <Button
+              variant="contained"
+              size="small"
+              onClick={() => setView((v) => ({ ...v, zoom: applyAxisInputs(v.zoom, { ...zoomInputs(v.zoom), ...v.drafts }), drafts: {} }))}
+              sx={{ height: 40 }}
+            >
+              Apply
+            </Button>
+          </Stack>
+        </>
+      )}
     </Box>
   );
 }

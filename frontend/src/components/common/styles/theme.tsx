@@ -29,7 +29,7 @@ declare module "@mui/material/styles" {
 
 // the global styles apply to app-wide
 
-const getMuiCardGlobalStyle = (mode: PaletteMode): Components["MuiCard"] => ({
+const getMuiCardGlobalStyle = (mode: PaletteMode): NonNullable<Components["MuiCard"]> => ({
   styleOverrides: {
     root: {
       border: `1px solid ${mode === "dark" ? "#333" : colorPalette.neutral}`,
@@ -42,7 +42,7 @@ const getMuiCardGlobalStyle = (mode: PaletteMode): Components["MuiCard"] => ({
 
 const getMuiButtonGlobalStyle = (
   mode: PaletteMode,
-): Components["MuiButton"] => ({
+): NonNullable<Components["MuiButton"]> => ({
   defaultProps: {
     variant: "contained",
     disableElevation: true,

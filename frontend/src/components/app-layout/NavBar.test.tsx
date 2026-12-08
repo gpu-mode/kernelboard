@@ -11,10 +11,10 @@ function CurrentPath() {
 describe("NavBar", () => {
   it("renders the site navigation links", () => {
     renderWithRouter(<NavBar />);
-    for (const [name, href] of [
-      ["News", "/news"],
-      ["Events", "/events"],
-      ["Projects", "/working-groups"],
+    for (const { name, href } of [
+      { name: "News", href: "/news" },
+      { name: "Events", href: "/events" },
+      { name: "Projects", href: "/working-groups" },
     ]) {
       const link = screen.getByRole("link", { name });
       expect(link).toHaveAttribute("href", href);

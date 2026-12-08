@@ -1,39 +1,16 @@
-import {
-  render,
-  screen,
-  fireEvent,
-  within,
-  waitFor,
-} from "@testing-library/react";
-import { vi, describe, it, expect, beforeEach } from "vitest";
-import News from "./News"; // 假设你当前文件路径为 pages/News.tsx
-import * as apiHook from "../../lib/hooks/useApi";
-import { useParams, useNavigate } from "react-router-dom";
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import News from "./News";
+import { APIError, fetchAllNews, type NewsPost } from "../../api/api";
 
-// 统一 mock useApi hook
-vi.mock("../../lib/hooks/useApi", () => ({
-  fetcherApiCallback: vi.fn(),
+vi.mock("../../api/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../api/api")>()),
+  fetchAllNews: vi.fn(),
 }));
 
-// Mock React Router hooks
-vi.mock("react-router-dom", async () => {
-  const actual = await vi.importActual("react-router-dom");
-  return {
-    ...actual,
-    useParams: vi.fn(),
-    useNavigate: vi.fn(),
-  };
-});
-
-// Mock MarkdownRenderer to avoid lazy loading issues in tests
-vi.mock("../../components/markdown-renderer/MarkdownRenderer", () => ({
-  default: ({ content }: { content: string }) => <div>{content}</div>,
-}));
-
-const mockCall = vi.fn();
-const mockNavigate = vi.fn();
-
-const mockData = [
+const posts: NewsPost[] = [
   {
     id: "news-1",
     title: "Title One",
@@ -46,176 +23,167 @@ const mockData = [
     title: "Title Two",
     date: "2025-07-09",
     category: "Category B",
-    markdown: "Another _markdown_ section.",
+    markdown: [
+      "Intro with a [link](https://example.com) and ![a chart](chart.png).",
+      "",
+      "## Second Section",
+      "",
+      "Details down here.",
+    ].join("\n"),
   },
 ];
 
+function CurrentLocation() {
+  const { pathname, hash } = useLocation();
+  return (
+    <output data-testid="current-location">
+      {pathname}
+      {hash}
+    </output>
+  );
+}
+
+function renderNews(url: string) {
+  return render(
+    <MemoryRouter initialEntries={[url]}>
+      <Routes>
+        <Route path="/news" element={<News />} />
+        <Route path="/news/:slug" element={<News />} />
+      </Routes>
+      <CurrentLocation />
+    </MemoryRouter>,
+  );
+}
+
+const location = () => screen.getByTestId("current-location");
+
+// jsdom doesn't implement scrolling. Record which elements were scrolled to.
+const scrollIntoView = vi.fn<(this: Element, arg?: boolean | ScrollIntoViewOptions) => void>();
+
+beforeEach(() => {
+  vi.mocked(fetchAllNews).mockReset();
+  scrollIntoView.mockClear();
+  Element.prototype.scrollIntoView = scrollIntoView;
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
 describe("News", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    (useParams as ReturnType<typeof vi.fn>).mockReturnValue({});
-    (useNavigate as ReturnType<typeof vi.fn>).mockReturnValue(mockNavigate);
+  it("shows the loading spinner until the posts arrive", async () => {
+    let resolve: (value: NewsPost[]) => void = () => {};
+    vi.mocked(fetchAllNews).mockReturnValue(
+      new Promise((r) => {
+        resolve = r;
+      }),
+    );
+    renderNews("/news/news-1");
+
+    expect(screen.getByRole("progressbar")).toBeInTheDocument();
+    expect(screen.queryByText(/post not found/i)).not.toBeInTheDocument();
+
+    resolve(posts);
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Title One" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
   });
 
-  it("shows loading state", () => {
-    // prepare
-    const mockHookReturn = {
-      data: null,
-      loading: true,
-      error: null,
-      errorStatus: null,
-      call: mockCall,
-    };
-
-    (apiHook.fetcherApiCallback as ReturnType<typeof vi.fn>).mockReturnValue(
-      mockHookReturn,
+  it("shows the fetch error", async () => {
+    // 503 has no redirect in useApi's map, so the page shows the error inline.
+    vi.mocked(fetchAllNews).mockRejectedValue(
+      new APIError("Something went wrong", 503),
     );
+    renderNews("/news");
 
-    // render
-    render(<News />);
-
-    // asserts
-    expect(screen.getByText(/Summoning/i)).toBeInTheDocument();
+    expect(await screen.findByText(/something went wrong/i)).toBeInTheDocument();
+    expect(screen.getByText(/503/)).toBeInTheDocument();
   });
 
-  it("shows error message", () => {
-    // prepare
-    const mockHookReturn = {
-      data: null,
-      loading: false,
-      error: "Something went wrong",
-      errorStatus: 500,
-      call: mockCall,
-    };
+  it("renders one card per post with title, date and a plain-text excerpt", async () => {
+    vi.mocked(fetchAllNews).mockResolvedValue(posts);
+    renderNews("/news");
 
-    (apiHook.fetcherApiCallback as ReturnType<typeof vi.fn>).mockReturnValue(
-      mockHookReturn,
+    expect(await screen.findByText("News and Announcements")).toBeInTheDocument();
+    const cards = screen.getAllByRole("link");
+    expect(cards).toHaveLength(2);
+
+    const [first, second] = cards;
+    expect(first).toHaveAttribute("href", "/news/news-1");
+    expect(first).toHaveTextContent("Title One");
+    expect(first).toHaveTextContent("2025-07-10");
+    expect(first).toHaveTextContent("This is markdown content one.");
+
+    expect(second).toHaveAttribute("href", "/news/news-2");
+    // Link text kept, image dropped, heading markers stripped.
+    expect(second).toHaveTextContent(
+      "Intro with a link and . Second Section Details down here.",
     );
-
-    // render
-    render(<News />);
-
-    // asserts
-    expect(screen.getByText(/something went wrong/i)).toBeInTheDocument();
   });
 
-  it("renders news items and markdown", async () => {
-    // prepare
-    const mockHookReturn = {
-      data: mockData,
-      loading: false,
-      error: null,
-      errorStatus: null,
-      call: mockCall,
-    };
+  it("navigates from a card to the post and back to the index", async () => {
+    const user = userEvent.setup();
+    vi.mocked(fetchAllNews).mockResolvedValue(posts);
+    renderNews("/news");
 
-    (apiHook.fetcherApiCallback as ReturnType<typeof vi.fn>).mockReturnValue(
-      mockHookReturn,
-    );
+    await user.click(await screen.findByRole("link", { name: /Title Two/ }));
 
-    // render
-    render(<News />);
+    expect(location()).toHaveTextContent("/news/news-2");
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Title Two" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("2025-07-09")).toBeInTheDocument();
+    // Lazy markdown renderer resolves and renders the body.
+    expect(
+      await screen.findByRole("heading", { level: 2, name: "Second Section" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Title One")).not.toBeInTheDocument();
 
-    // asserts
-    expect(screen.getByText("News and Announcements")).toBeInTheDocument();
+    await user.click(screen.getByRole("link", { name: /back to all posts/i }));
+    expect(location()).toHaveTextContent("/news");
+    expect(screen.getAllByRole("link", { name: /Title/ })).toHaveLength(2);
+  });
 
-    const sidebar = screen.getByTestId("news-sidbar");
-    const newsContent = screen.getByTestId("news-content");
+  it("shows a 404 for an unknown slug", async () => {
+    vi.mocked(fetchAllNews).mockResolvedValue(posts);
+    renderNews("/news/does-not-exist");
 
-    expect(within(sidebar).getByText("Title One")).toBeInTheDocument();
-    expect(within(sidebar).getByText("Title Two")).toBeInTheDocument();
+    const alert = await screen.findByRole("alert");
+    expect(within(alert).getByText(/post not found/i)).toBeInTheDocument();
+    expect(within(alert).getByText(/404/)).toBeInTheDocument();
+  });
 
-    expect(within(newsContent).getByText("Title One")).toBeInTheDocument();
-    expect(within(newsContent).getByText("Title Two")).toBeInTheDocument();
+  it("scrolls to the hash target once the lazy markdown has rendered it", async () => {
+    vi.mocked(fetchAllNews).mockResolvedValue(posts);
+    renderNews("/news/news-2#second-section");
 
-    // Wait for the markdown content to load
-    await waitFor(() => {
-      expect(within(newsContent).getByText(/content one/i)).toBeInTheDocument();
+    const heading = await screen.findByRole("heading", {
+      level: 2,
+      name: "Second Section",
     });
+    expect(heading).toHaveAttribute("id", "second-section");
+    await waitFor(() => expect(scrollIntoView).toHaveBeenCalledTimes(1));
+    expect(scrollIntoView.mock.contexts[0]).toBe(heading);
+    expect(scrollIntoView).toHaveBeenCalledWith({ behavior: "smooth" });
   });
 
-  it("calls scrollIntoView when sidebar item is clicked", () => {
-    // prepare
-    const scrollIntoViewMock = vi.fn();
+  it("does not keep polling for a hash target that is not in the post", async () => {
+    vi.mocked(fetchAllNews).mockResolvedValue(posts);
+    renderNews("/news/news-2#late-anchor");
 
-    const mockHookReturn = {
-      data: mockData,
-      loading: false,
-      error: null,
-      errorStatus: null,
-      call: mockCall,
-    };
+    expect(
+      await screen.findByRole("heading", { level: 2, name: "Second Section" }),
+    ).toBeInTheDocument();
+    expect(scrollIntoView).not.toHaveBeenCalled();
 
-    (apiHook.fetcherApiCallback as ReturnType<typeof vi.fn>).mockReturnValue(
-      mockHookReturn,
-    );
-
-    // render
-    render(<News />);
-
-    // asserts
-    const sidebar = screen.getByTestId("news-sidbar");
-    const newsContent = screen.getByTestId("news-content");
-
-    const section = within(newsContent).getByText("Title Two").closest("div");
-    if (section) {
-      Object.defineProperty(section, "scrollIntoView", {
-        value: scrollIntoViewMock,
-        writable: true,
-      });
-    }
-
-    // click a button to navigate to item 2 in Sidebar
-    const button = within(sidebar).getByTestId("news-sidbar-button-news-2");
-    fireEvent.click(button);
-
-    expect(scrollIntoViewMock).toHaveBeenCalledWith({
-      behavior: "smooth",
-      block: "start",
-    });
-    expect(mockNavigate).toHaveBeenCalledWith("/news/news-2", {
-      replace: true,
-    });
-  });
-
-  it("scrolls to section when slug is provided in URL", async () => {
-    // prepare
-    const scrollIntoViewMock = vi.fn();
-    (useParams as ReturnType<typeof vi.fn>).mockReturnValue({ slug: "news-2" });
-
-    const mockHookReturn = {
-      data: mockData,
-      loading: false,
-      error: null,
-      errorStatus: null,
-      call: mockCall,
-    };
-
-    (apiHook.fetcherApiCallback as ReturnType<typeof vi.fn>).mockReturnValue(
-      mockHookReturn,
-    );
-
-    // render
-    render(<News />);
-
-    const newsContent = screen.getByTestId("news-content");
-    const section = within(newsContent).getByText("Title Two").closest("div");
-    if (section) {
-      Object.defineProperty(section, "scrollIntoView", {
-        value: scrollIntoViewMock,
-        writable: true,
-      });
-    }
-
-    // Wait for the scroll effect to trigger
-    await waitFor(
-      () => {
-        expect(scrollIntoViewMock).toHaveBeenCalledWith({
-          behavior: "smooth",
-          block: "start",
-        });
-      },
-      { timeout: 200 },
-    );
+    // The markdown has rendered, so the lookup is done. An element that shows
+    // up afterwards must not be scrolled to: only a lingering poll would.
+    const late = document.createElement("div");
+    late.id = "late-anchor";
+    document.body.append(late);
+    await new Promise((r) => setTimeout(r, 250));
+    expect(scrollIntoView).not.toHaveBeenCalled();
+    late.remove();
   });
 });

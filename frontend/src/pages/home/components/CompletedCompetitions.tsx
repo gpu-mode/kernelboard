@@ -19,10 +19,10 @@ import { ColoredSquare } from "../../../components/common/ColoredSquare";
 import { groupCompletedLeaderboards } from "../competitions";
 import LeaderboardTile from "./LeaderboardTile";
 
-interface Props {
+type Props = {
   leaderboards: LeaderboardSummary[];
   now: Date;
-}
+};
 
 const endedDate = new Intl.DateTimeFormat("en-US", {
   month: "short",
@@ -37,7 +37,8 @@ export default function CompletedCompetitions({ leaderboards, now }: Props) {
   const [searchParams, setSearchParams] = useSearchParams();
   const { hash } = useLocation();
   const selectedId = searchParams.get("competition");
-  const search = searchParams.get("archive_search") || "";
+  // A missing param and an empty one both mean "no search".
+  const search = searchParams.get("archive_search") ?? "";
   const headingRef = useRef<HTMLHeadingElement>(null);
   const sectionRef = useRef<HTMLElement>(null);
   const competitions = groupCompletedLeaderboards(leaderboards);
@@ -50,12 +51,13 @@ export default function CompletedCompetitions({ leaderboards, now }: Props) {
     else if (hash === "#completed-competitions") sectionRef.current?.focus();
   }, [selectedId, hash]);
 
-  const competitionUrl = (id?: string) => {
+  // null: the archive list itself.
+  const competitionUrl = (id: string | null) => {
     const params = new URLSearchParams(searchParams);
-    if (id) params.set("competition", id);
-    else params.delete("competition");
+    if (id === null) params.delete("competition");
+    else params.set("competition", id);
     const query = params.toString();
-    return `/home${query ? `?${query}` : ""}${id ? "" : "#completed-competitions"}`;
+    return `/home${query === "" ? "" : `?${query}`}${id === null ? "#completed-competitions" : ""}`;
   };
 
   if (selectedId !== null) {
@@ -63,7 +65,7 @@ export default function CompletedCompetitions({ leaderboards, now }: Props) {
       <Box>
         <Button
           component={Link}
-          to={competitionUrl()}
+          to={competitionUrl(null)}
           startIcon={<ArrowBackIcon />}
           sx={{ mb: 2, textTransform: "none" }}
         >
@@ -76,7 +78,7 @@ export default function CompletedCompetitions({ leaderboards, now }: Props) {
           tabIndex={-1}
           sx={{ mb: 1, outline: "none", overflowWrap: "anywhere" }}
         >
-          {selected?.title || "Competition not found"}
+          {selected === undefined ? "Competition not found" : selected.title}
         </Typography>
         {selected ? (
           <>
@@ -151,7 +153,7 @@ export default function CompletedCompetitions({ leaderboards, now }: Props) {
           value={search}
           onChange={(event) => {
             const params = new URLSearchParams(searchParams);
-            if (event.target.value)
+            if (event.target.value !== "")
               params.set("archive_search", event.target.value);
             else params.delete("archive_search");
             setSearchParams(params, { replace: true });
