@@ -26,7 +26,9 @@ def client(app, tmp_path):
     return app.test_client()
 
 
-@pytest.mark.parametrize("path", ["/", "/leaderboard/339", "/leaderboard/1000000", "/news", "/news/some-post"])
+@pytest.mark.parametrize(
+    "path", ["/", "/competitions", "/home", "/leaderboard/339", "/leaderboard/1000000", "/news", "/news/some-post"]
+)
 def test_pages_serve_the_spa(client, path):
     response = client.get(path)
     assert response.status_code == 200
@@ -66,6 +68,20 @@ def test_crawler_gets_news_post_og_tags(client):
     title = "New competition problem: Triangle Multiplicative Update | GPU MODE"
     assert f"<title>{title}</title>" in html
     assert '<meta property="og:url" content="https://gpumode.com/news/triangle-multiplication" />' in html
+
+
+@pytest.mark.parametrize(
+    ("path", "title", "url"),
+    [
+        ("/", "GPU MODE", "https://gpumode.com/"),
+        ("/competitions", "Competitions | GPU MODE", "https://gpumode.com/competitions"),
+        ("/home", "Competitions | GPU MODE", "https://gpumode.com/competitions"),
+    ],
+)
+def test_crawler_gets_home_and_competitions_og_tags(client, path, title, url):
+    html = client.get(path, headers=DISCORD_CRAWLER).get_data(as_text=True)
+    assert f"<title>{title}</title>" in html
+    assert f'<meta property="og:url" content="{url}" />' in html
 
 
 def _csp(client) -> dict[str, list[str]]:
