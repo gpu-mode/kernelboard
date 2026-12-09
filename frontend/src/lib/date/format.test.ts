@@ -1,6 +1,6 @@
 // Dates are built from local parts, so these hold in any time zone the tests run in.
 import { describe, expect, it } from "vitest";
-import { dayParts, formatDate, formatDateRange, formatMonthYear, formatTimeRange, formatWeekday, parseDay } from "./format";
+import { dayParts, formatDate, formatDateRange, formatList, formatMonthDay, formatMonthYear, formatTimeAgo, formatTimeRange, formatWeekday, parseDay } from "./format";
 
 describe("parseDay", () => {
   it("reads YYYY-MM-DD as that local day's midnight", () => {
@@ -47,5 +47,44 @@ describe("formatters", () => {
   it("writes a time with its zone, and a same-day range once", () => {
     expect(formatTimeRange(new Date(2026, 4, 8, 17), null)).toMatch(/^5:00\sPM \S+$/u);
     expect(formatTimeRange(new Date(2026, 4, 8, 17), new Date(2026, 4, 8, 18, 30))).toMatch(/^5:00\s–\s6:30\sPM \S+$/u);
+  });
+});
+
+describe("formatTimeAgo", () => {
+  const now = Date.UTC(2026, 11, 9, 12, 0, 0);
+  const ago = (ms: number) => formatTimeAgo(now - ms, now);
+  const MIN = 60 * 1000;
+  const HOUR = 60 * MIN;
+  const DAY = 24 * HOUR;
+
+  it("says the largest whole unit", () => {
+    expect(ago(0)).toBe("just now");
+    expect(ago(59 * 1000)).toBe("just now");
+    expect(ago(MIN)).toBe("1 minute ago");
+    expect(ago(59 * MIN)).toBe("59 minutes ago");
+    expect(ago(HOUR)).toBe("1 hour ago");
+    expect(ago(23 * HOUR + 59 * MIN)).toBe("23 hours ago");
+    expect(ago(DAY)).toBe("1 day ago");
+    expect(ago(6 * DAY)).toBe("6 days ago");
+    expect(ago(7 * DAY)).toBe("1 week ago");
+    expect(ago(29 * DAY)).toBe("4 weeks ago");
+    expect(ago(30 * DAY)).toBe("1 month ago");
+    expect(ago(92 * DAY)).toBe("3 months ago");
+    expect(ago(364 * DAY)).toBe("11 months ago");
+    expect(ago(365 * DAY)).toBe("1 year ago");
+    expect(ago(800 * DAY)).toBe("2 years ago");
+  });
+
+  it("reads a time in the future (a skewed clock) as now", () => {
+    expect(ago(-5 * MIN)).toBe("just now");
+  });
+});
+
+describe("formatMonthDay and formatList", () => {
+  it("writes 'Mon D' and an English list", () => {
+    expect(formatMonthDay(new Date(2026, 11, 11))).toBe("Dec 11");
+    expect(formatList(["B200"])).toBe("B200");
+    expect(formatList(["B200", "H100"])).toBe("B200 and H100");
+    expect(formatList(["B200", "H100", "MI300"])).toBe("B200, H100, and MI300");
   });
 });
