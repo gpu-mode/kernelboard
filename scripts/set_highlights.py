@@ -1,9 +1,8 @@
 """
-Set (or clear) the home page highlights on a Northflank service.
+Set (or clear) the home page highlights on gpumode.com (the Northflank service `board`).
 
-    python scripts/set_highlights.py board-staging highlights.json
-    python scripts/set_highlights.py board highlights.json
-    python scripts/set_highlights.py board --clear
+    python scripts/set_highlights.py ~/highlights.json
+    python scripts/set_highlights.py --clear
 
 highlights.json is the JSON list described in kernelboard/lib/highlights.py. Every
 entry must be valid, or nothing is changed. Keep the file outside the repo: the repo is
@@ -29,7 +28,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from kernelboard.lib.highlights import ENV_VAR, active_highlights, parse_highlights  # noqa: E402
 
-SERVICES = ("board", "board-staging")
+SERVICE = "board"
 SCOPE = ["--teamId", "kernelbot", "--projectId", "deploy"]
 
 
@@ -50,9 +49,9 @@ def own_environment(service: str) -> dict[str, str]:
 
 
 def main() -> None:
-    if len(sys.argv) != 3 or sys.argv[1] not in SERVICES:
+    if len(sys.argv) != 2:
         sys.exit(__doc__)
-    service, source = sys.argv[1], sys.argv[2]
+    service, source = SERVICE, sys.argv[1]
 
     if source == "--clear":
         raw = None

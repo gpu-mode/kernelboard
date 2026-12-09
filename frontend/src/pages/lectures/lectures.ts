@@ -1,7 +1,7 @@
-// Lectures (/lectures, also /events): the upcoming lectures from Discord (/api/events) with the
-// calendar feed and the YouTube archive, then the hand-maintained hackathons and kernel
-// competitions (hackathons.ts).
-import { fetchEvents, type Lecture } from "../../api/api";
+// Lectures (/lectures, also /events): the upcoming lectures (scheduled on Discord, streamed on
+// YouTube; /api/community, the slot the home page shares) with the calendar feed and the
+// YouTube archive, then the hand-maintained hackathons and kernel competitions (hackathons.ts).
+import { fetchCommunity, type Lecture } from "../../api/api";
 import { h, icon, textSlot, writeText, type TextSlot } from "../../dom";
 import { dayParts, formatDate, formatDateRange, formatTimeRange, formatWeekday, parseDay } from "../../lib/date/format";
 import { scheduleRender } from "../../loop";
@@ -24,10 +24,9 @@ export function initialLecturesPage(): LecturesPage {
 
 const LECTURE_CALENDAR_FEED_URL = "https://www.gpumode.com/api/events/calendar.ics";
 const GOOGLE_CALENDAR_ADD_BY_URL = "https://calendar.google.com/calendar/r/settings/addbyurl";
-const DISCORD_URL = "https://discord.gg/gpumode";
 const YOUTUBE_URL = "https://www.youtube.com/@GPUMODE";
 const LOADING_GRACE_MS = 200;
-const EVENTS_KEY = "all";
+export const COMMUNITY_KEY = "community";
 const DAY_MS = 24 * 60 * 60 * 1000;
 const HOUR_MS = 60 * 60 * 1000;
 
@@ -46,7 +45,7 @@ export function googleCalendarEventUrl(lecture: Lecture): string {
     action: "TEMPLATE",
     text: lecture.name,
     dates: `${utcStamp(lecture.start)}/${utcStamp(lecture.end ?? lecture.start + HOUR_MS)}`,
-    details: lecture.url === "" ? lecture.description : `${lecture.description}\n\n${lecture.url}`.trim(),
+    details: `${lecture.description}\n\nWatch live on YouTube: ${lecture.url}`.trim(),
   });
   return `https://calendar.google.com/calendar/render?${params.toString()}`;
 }
@@ -189,7 +188,7 @@ function buildLectureRow(row: LectureRow): void {
   writeText(text, "Live");
   row.live = chip;
   aside.append(chip, externalButton("Add to calendar", googleCalendarEventUrl(lecture)));
-  if (lecture.url !== "") aside.append(externalButton("Open in Discord", lecture.url));
+  aside.append(externalButton("Watch on YouTube", lecture.url));
   div.append(dateBlock(start), main, aside);
   li.append(div);
 }
@@ -199,12 +198,12 @@ function buildLecturesDom(): LecturesDom {
   const header = h("div", "page-header");
   header.append(
     h("h1", "page-title", "Lectures"),
-    h("p", "page-lede", "Talks by experts in GPU programming, live on Discord and archived on YouTube, plus our hackathons and kernel competitions."),
+    h("p", "page-lede", "Talks by experts in GPU programming, streamed live and archived on YouTube, plus our hackathons and kernel competitions."),
   );
 
   // Upcoming lectures, then the ways to follow them: the calendar feed and the archive.
   const lectures = h("section", "page-section");
-  const lecturesHeader = sectionHeader("Upcoming lectures", "Scheduled on the GPU MODE Discord. Times are in your time zone.", [externalButton("Join Discord", DISCORD_URL)]);
+  const lecturesHeader = sectionHeader("Upcoming lectures", "Streamed live on YouTube. Times are in your time zone.", [externalButton("YouTube channel", YOUTUBE_URL)]);
   const lectureList = h("ul", "list");
   const lectureEmpty = h("li", "list-item list-empty");
   lectureEmpty.setAttribute("role", "status");
@@ -294,13 +293,14 @@ function copyCalendarFeedUrl(): Promise<void> {
   return copied ? Promise.resolve() : Promise.reject(new Error("Unable to copy calendar feed URL"));
 }
 
-function loadEvents(st: State, frame: Frame, fx: Effects): void {
-  if (!needsLoad(st.data.events, EVENTS_KEY)) return;
-  st.data.events = { type: "loading", key: EVENTS_KEY, since: frame.wallNow };
+/** /api/community, shared by home and lectures: one request however the two are visited. */
+export function loadCommunity(st: State, frame: Frame, fx: Effects): void {
+  if (!needsLoad(st.data.community, COMMUNITY_KEY)) return;
+  st.data.community = { type: "loading", key: COMMUNITY_KEY, since: frame.wallNow };
   fx.run.push(() => {
-    void settle(fetchEvents()).then((result) => {
-      const slot = st.data.events;
-      if (slot.type === "loading" && slot.key === EVENTS_KEY) st.data.events = settledRemote(EVENTS_KEY, result);
+    void settle(fetchCommunity()).then((result) => {
+      const slot = st.data.community;
+      if (slot.type === "loading" && slot.key === COMMUNITY_KEY) st.data.community = settledRemote(COMMUNITY_KEY, result);
       scheduleRender();
     });
   });
@@ -312,7 +312,7 @@ function setChip(chip: HTMLSpanElement, live: boolean): void {
 
 /** Places the upcoming lectures (or the one quiet line saying why there are none). */
 function writeLectures(dom: LecturesDom, st: State, now: number, later: (t: number) => void): void {
-  const slot = st.data.events;
+  const slot = st.data.community;
   dom.stamp++;
   const placed: HTMLElement[] = [];
   let empty: string | null = null;
@@ -329,7 +329,7 @@ function writeLectures(dom: LecturesDom, st: State, now: number, later: (t: numb
       empty = "Couldn't load the upcoming lectures. They're also listed on Discord.";
       break;
     case "loaded":
-      for (const lecture of slot.data) {
+      for (const lecture of slot.data.upcoming) {
         if (lectureEnd(lecture) < now) continue;
         let row = dom.lectureRows.get(lecture.id);
         if (row === undefined) {
@@ -362,7 +362,7 @@ function writeLectures(dom: LecturesDom, st: State, now: number, later: (t: numb
 }
 
 export function renderLectures(st: State, page: LecturesPage, frame: Frame, fx: Effects): HTMLElement {
-  loadEvents(st, frame, fx);
+  loadCommunity(st, frame, fx);
   if (page.calendarCopy === "requested") {
     page.calendarCopy = "copying";
     fx.run.push(() => {

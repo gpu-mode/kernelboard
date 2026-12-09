@@ -44,7 +44,7 @@ Announcements at the top of the home page come from the `HOMEPAGE_HIGHLIGHTS` en
 
 ## Lectures
 
-Upcoming lectures are pulled live from Discord's scheduled events API (5-minute cache).
+Upcoming lectures are pulled live from Discord's scheduled events API (5-minute cache). They stream on YouTube, never on Discord: the site links each one to the scheduled YouTube stream with the same title (from the uploads feed), else to the channel's streams page; the calendar feed links to `youtube.com/@GPUMODE/live`. Name the YouTube stream exactly like the Discord event.
 Requires `DISCORD_BOT_TOKEN` and `DISCORD_GUILD_ID` environment variables.
 
 ## Database Access

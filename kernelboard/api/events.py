@@ -21,6 +21,10 @@ _cache = {
 CACHE_TTL_SECONDS = 300  # 5 minutes
 CALENDAR_NAME = "GPU MODE Upcoming Lectures"
 CALENDAR_FILENAME = "gpu-mode-upcoming-lectures.ics"
+# Lectures are scheduled as Discord events but stream on YouTube, never on Discord.
+# /live is the channel's current stream: the right link at the lecture's time.
+YOUTUBE_LIVE_URL = "https://www.youtube.com/@GPUMODE/live"
+YOUTUBE_STREAMS_URL = "https://www.youtube.com/@GPUMODE/streams"
 
 
 def _parse_datetime(value):
@@ -107,12 +111,10 @@ def _render_icalendar(events, now=None):
         if end is None or end <= start:
             end = start + timedelta(hours=1)
 
-        event_url = str(event.get("event_url") or "").replace("\r", "").replace("\n", "")
         description = str(event.get("description") or "").strip()
-        if event_url:
-            description = "\n\n".join(
-                part for part in (description, f"View on Discord: {event_url}") if part
-            )
+        description = "\n\n".join(
+            part for part in (description, f"Watch live on YouTube: {YOUTUBE_LIVE_URL}") if part
+        )
 
         lines.extend([
             "BEGIN:VEVENT",
@@ -122,12 +124,11 @@ def _render_icalendar(events, now=None):
             f"DTEND:{end.strftime('%Y%m%dT%H%M%SZ')}",
             f"SUMMARY:{_escape_ical_text(event.get('name') or 'GPU MODE Lecture')}",
             f"DESCRIPTION:{_escape_ical_text(description)}",
-            "LOCATION:GPU MODE Discord",
+            f"LOCATION:{YOUTUBE_LIVE_URL}",
             "STATUS:CONFIRMED",
             "TRANSP:TRANSPARENT",
         ])
-        if event_url:
-            lines.append(f"URL:{event_url}")
+        lines.append(f"URL:{YOUTUBE_LIVE_URL}")
         lines.append("END:VEVENT")
 
     lines.append("END:VCALENDAR")

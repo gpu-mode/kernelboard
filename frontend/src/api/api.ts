@@ -162,27 +162,28 @@ export type UserSubmissionsResponse = {
   limit: number;
 };
 
-export type DiscordEvent = {
+// Mirrors community.py's upcoming: a Discord scheduled event, plus where it streams.
+type UpcomingEvent = {
   id: string;
   name: string;
   description: string;
   scheduled_start_time: string;
   scheduled_end_time?: string | null; // events.py passes Discord's null through
-  event_url: string;
+  watch_url: string;
 };
 
-/** A Discord scheduled lecture, parsed from /api/events (times: epoch ms). */
+/** An upcoming lecture: scheduled on Discord, streamed on YouTube (times: epoch ms). */
 export type Lecture = {
   id: string;
   name: string;
   description: string; // "" when the event has none
   start: number;
   end: number | null;
-  url: string; // "" when Discord gave none
+  url: string; // where to watch it: its YouTube stream, or the channel's streams page
 };
 
-/** Discord events -> lectures. An event whose start isn't a time can't be scheduled: dropped. */
-function parseLectures(events: DiscordEvent[]): Lecture[] {
+/** Upcoming events -> lectures. An event whose start isn't a time can't be scheduled: dropped. */
+function parseLectures(events: UpcomingEvent[]): Lecture[] {
   const lectures: Lecture[] = [];
   for (const event of events) {
     const start = Date.parse(event.scheduled_start_time);
@@ -194,7 +195,7 @@ function parseLectures(events: DiscordEvent[]): Lecture[] {
       description: event.description,
       start,
       end: Number.isNaN(end) || end < start ? null : end,
-      url: event.event_url,
+      url: event.watch_url,
     });
   }
   return lectures;
@@ -204,7 +205,7 @@ function parseLectures(events: DiscordEvent[]): Lecture[] {
 type CommunityPayload = {
   discord_members: number | null;
   lectures: { count: number; recent: Array<{ number: number; title: string; url: string; published: string }> } | null;
-  upcoming: DiscordEvent[];
+  upcoming: UpcomingEvent[];
   youtube_subscribers: number | null;
   highlights: Highlight[];
 };
@@ -398,10 +399,6 @@ export function fetchUserSubmissions(
     "fetch submissions",
     `/api/submissions?leaderboard_id=${leaderboardId}&offset=${offset}&limit=${pageSize}`,
   );
-}
-
-export async function fetchEvents(): Promise<Lecture[]> {
-  return parseLectures(await requestData<DiscordEvent[]>("fetch events", "/api/events"));
 }
 
 export async function fetchCommunity(): Promise<Community> {

@@ -6,7 +6,10 @@
   uploads), and the lecture count, which is the highest lecture number.
 - youtube_subscribers: the channel's subscriber count from the YouTube Data API
   (YouTube rounds it publicly), or null when YOUTUBE_API_KEY isn't set.
-- upcoming: the Discord scheduled events, exactly as /api/events serves them.
+- upcoming: the Discord scheduled events as /api/events serves them, each with a
+  watch_url. Lectures stream on YouTube, never on Discord: the watch_url is the
+  scheduled YouTube stream with the event's title (they're created with the same
+  name), or the channel's streams page until that stream is in the feed.
 - highlights: the live announcements from HOMEPAGE_HIGHLIGHTS (kernelboard/lib/highlights.py).
 
 Cache: in-process, one slot per upstream, like events.py. Each worker refreshes
@@ -29,7 +32,7 @@ from typing import Any, Callable
 import requests
 from flask import Blueprint
 
-from kernelboard.api.events import _get_discord_events, _parse_datetime
+from kernelboard.api.events import YOUTUBE_STREAMS_URL, _get_discord_events, _parse_datetime
 from kernelboard.lib.highlights import ENV_VAR as HIGHLIGHTS_ENV_VAR
 from kernelboard.lib.highlights import active_highlights
 from kernelboard.lib.status_code import http_success
@@ -79,22 +82,27 @@ def parse_member_count(payload: Any) -> int:
 
 
 def parse_lectures_feed(xml: bytes) -> dict:
-    """The feed's recorded lectures, newest first, one per lecture number."""
+    """The feed's recorded lectures, newest first, one per lecture number, and its
+    scheduled streams (not aired yet) as {title, url}."""
     root = ET.fromstring(xml)
     if root.tag != f"{{{_NS['atom']}}}feed":
         raise ValueError(f"not an Atom feed: {root.tag}")
     by_number: dict[int, tuple[datetime, dict]] = {}
+    scheduled: list[dict] = []
     for entry in root.findall("atom:entry", _NS):
-        match = _LECTURE_TITLE.match((entry.findtext("atom:title", "", _NS)).strip())
-        if match is None:
+        title = entry.findtext("atom:title", "", _NS).strip()
+        video_id = entry.findtext("yt:videoId", "", _NS).strip()
+        if not _VIDEO_ID.match(video_id):
             continue
+        url = f"https://www.youtube.com/watch?v={video_id}"
         # A scheduled stream sits in the feed with no views until it airs.
         statistics = entry.find("media:group/media:community/media:statistics", _NS)
         if statistics is not None and statistics.get("views") == "0":
+            scheduled.append({"title": title, "url": url})
             continue
-        video_id = entry.findtext("yt:videoId", "", _NS).strip()
+        match = _LECTURE_TITLE.match(title)
         published = _parse_datetime(entry.findtext("atom:published", "", _NS).strip())
-        if not _VIDEO_ID.match(video_id) or published is None:
+        if match is None or published is None:
             continue
         number = int(match.group(1))
         previous = by_number.get(number)
@@ -106,14 +114,28 @@ def parse_lectures_feed(xml: bytes) -> dict:
             {
                 "number": number,
                 "title": match.group(2).strip(),
-                "url": f"https://www.youtube.com/watch?v={video_id}",
+                "url": url,
                 "published": published.isoformat(),
             },
         )
     if not by_number:
         raise ValueError("no lectures in the YouTube feed")
     newest_first = sorted(by_number.values(), key=lambda pair: pair[0], reverse=True)
-    return {"count": max(by_number), "recent": [lecture for _, lecture in newest_first]}
+    return {"count": max(by_number), "recent": [lecture for _, lecture in newest_first], "scheduled": scheduled}
+
+
+def _title_key(title: str) -> str:
+    return " ".join(title.split()).casefold()
+
+
+def with_watch_urls(events: list, scheduled: list[dict]) -> list:
+    """Each event, plus where to watch it: its scheduled YouTube stream (same title),
+    else the channel's streams page."""
+    by_title = {_title_key(stream["title"]): stream["url"] for stream in scheduled}
+    return [
+        {**event, "watch_url": by_title.get(_title_key(str(event.get("name") or "")), YOUTUBE_STREAMS_URL)}
+        for event in events
+    ]
 
 
 def parse_subscriber_count(payload: Any) -> int | None:
@@ -203,12 +225,13 @@ def community():
         for source in (discord_members, lectures, youtube_subscribers):
             if now >= source.refresh_at:
                 pool.submit(source.refresh, now)
+    feed = lectures.value
     return http_success(
         data={
             "discord_members": discord_members.value,
-            "lectures": lectures.value,
+            "lectures": None if feed is None else {"count": feed["count"], "recent": feed["recent"]},
             "youtube_subscribers": youtube_subscribers.value,
-            "upcoming": upcoming.result(),
+            "upcoming": with_watch_urls(upcoming.result(), [] if feed is None else feed["scheduled"]),
             "highlights": active_highlights(os.environ.get(HIGHLIGHTS_ENV_VAR, ""), datetime.now(timezone.utc)),
         }
     )

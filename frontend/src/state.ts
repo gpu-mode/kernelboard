@@ -4,7 +4,6 @@
 import type {
   Community,
   LeaderboardDetail,
-  Lecture,
   MyBoard,
   LeaderboardSummariesResponse,
   NewsPost,
@@ -104,11 +103,10 @@ export type DataState = {
   me: Remote<User>;
   logout: Remote<null>;
   summaries: Remote<LeaderboardSummariesResponse>; // key: the request's flags (home: none)
-  community: Remote<Community>; // key: "community"
+  community: Remote<Community>; // key: "community" (home and lectures)
   myBoards: Remote<MyBoard[]>; // key: the signed-in user's id
   // ---- rw-pages ----
   news: Remote<NewsPost[]>;
-  events: Remote<Lecture[]>;
   live: LiveData;
   // ---- end rw-pages ----
   // ---- Leaderboard trend chart (pages/leaderboard/trendChart.ts) ----

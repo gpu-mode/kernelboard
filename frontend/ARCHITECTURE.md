@@ -148,7 +148,8 @@ export function renderNews(st: State, route: NewsIndexRoute, frame: Frame, fx: E
 - **Home** (`/`): a typographic index that never fails as a whole. Its slots are the shared
   `summaries` (the plain request, so it adopts the boot prefetch and the grid's data),
   `community` (`/api/community`: Discord member count, YouTube lectures and subscriber count,
-  Discord scheduled events, live highlights) and, signed in, `myBoards` (`/api/me/boards`, keyed by the user id). Each section
+  Discord scheduled events with their YouTube watch links, live highlights; the lectures page
+  reads the same slot) and, signed in, `myBoards` (`/api/me/boards`, keyed by the user id). Each section
   reads its source as pending/error/loaded and leaves its lines out or says so in one quiet
   line. Recently is a pure merge (`recently.ts`) on the frame's wall clock; render wakes once a
   minute so the "N days ago" labels follow. "How to submit" opens the grid's CLI dialog.

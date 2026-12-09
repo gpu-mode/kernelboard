@@ -148,13 +148,42 @@ def test_upcoming_lectures_come_from_the_events_api(clock, monkeypatch):
         }
     ]
     monkeypatch.setattr(community, "_get_discord_events", lambda: events)
-    assert _get(_ok())["upcoming"] == events
+    assert _get(_ok())["upcoming"] == [{**events[0], "watch_url": "https://www.youtube.com/@GPUMODE/streams"}]
 
     def broken():
         raise RuntimeError("Discord said no")
 
     monkeypatch.setattr(community, "_get_discord_events", broken)
     assert _get(_ok())["upcoming"] == []
+
+
+def test_an_upcoming_lecture_links_to_its_scheduled_youtube_stream(clock, monkeypatch):
+    def event(event_id, name):
+        return {
+            "id": event_id,
+            "name": name,
+            "description": "",
+            "scheduled_start_time": "2099-01-01T00:00:00+00:00",
+            "scheduled_end_time": None,
+            "event_url": f"https://discord.com/events/1/{event_id}",
+        }
+
+    # Same title as the scheduled stream, up to case and spacing; and one not on YouTube yet.
+    monkeypatch.setattr(
+        community, "_get_discord_events", lambda: [event("1", "lecture 126:  not aired yet"), event("2", "Later")]
+    )
+    upcoming = _get(_ok())["upcoming"]
+    assert [e["watch_url"] for e in upcoming] == [
+        "https://www.youtube.com/watch?v=sched000001",
+        "https://www.youtube.com/@GPUMODE/streams",
+    ]
+
+
+def test_no_feed_still_sends_every_lecture_to_youtube(clock, monkeypatch):
+    monkeypatch.setattr(community, "_get_discord_events", lambda: [{"id": "1", "name": "Talk"}])
+    data = _get(Upstream(_response(body=json.dumps(INVITE).encode()), requests.Timeout("youtube")))
+    assert data["lectures"] is None
+    assert data["upcoming"][0]["watch_url"] == "https://www.youtube.com/@GPUMODE/streams"
 
 
 def test_timeouts_give_nulls_never_an_error(clock):

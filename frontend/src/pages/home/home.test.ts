@@ -45,9 +45,9 @@ const COMMUNITY = {
     ],
   },
   upcoming: [
-    { id: "e0", name: "Yesterday's talk", description: "", scheduled_start_time: ago(DAY), scheduled_end_time: ago(DAY - 3600_000), event_url: "https://discord.com/events/1/e0" },
-    { id: "e1", name: "The Ultimate MoE Training Handbook", description: "", scheduled_start_time: "2026-12-11T19:00:00Z", scheduled_end_time: null, event_url: "https://discord.com/events/1/e1" },
-    { id: "e2", name: "Together Compiler", description: "", scheduled_start_time: "2026-12-15T19:00:00Z", scheduled_end_time: "2026-12-15T20:00:00Z", event_url: "https://discord.com/events/1/e2" },
+    { id: "e0", name: "Yesterday's talk", description: "", scheduled_start_time: ago(DAY), scheduled_end_time: ago(DAY - 3600_000), watch_url: "https://www.youtube.com/@GPUMODE/streams" },
+    { id: "e1", name: "The Ultimate MoE Training Handbook", description: "", scheduled_start_time: "2026-12-11T19:00:00Z", scheduled_end_time: null, watch_url: "https://www.youtube.com/watch?v=moe00000001" },
+    { id: "e2", name: "Together Compiler", description: "", scheduled_start_time: "2026-12-15T19:00:00Z", scheduled_end_time: "2026-12-15T20:00:00Z", watch_url: "https://www.youtube.com/@GPUMODE/streams" },
   ],
   youtube_subscribers: 35400,
   highlights: [] as Array<{ title: string; href: string; text: string }>,
@@ -162,18 +162,18 @@ describe("home", () => {
     const rows = [...learn.querySelectorAll("li")].map((li) => li.textContent);
     expect(rows).toEqual(["Fri Dec 11The Ultimate MoE Training Handbook", "Tue Dec 15Together Compiler"]);
     const talk = link("The Ultimate MoE Training Handbook");
-    expect(talk).toHaveAttribute("href", "https://discord.com/events/1/e1");
+    expect(talk).toHaveAttribute("href", "https://www.youtube.com/watch?v=moe00000001");
     expect(talk).toHaveAttribute("target", "_blank");
     expect(link("All 125 lectures")).toHaveAttribute("href", "/lectures");
   });
 
   it("counts YouTube subscribers when the server knows them, and leaves the count out when not", async () => {
     await boot();
-    expect(sectionBody("Learn")).toHaveTextContent(/^Weekly talks on Discord, archived on YouTube \(35,400 subscribers\)\./);
+    expect(sectionBody("Learn")).toHaveTextContent(/^Weekly talks, streamed live and archived on YouTube \(35,400 subscribers\)\./);
     app!.stop();
 
     await boot({ "/api/community": { data: { ...COMMUNITY, youtube_subscribers: null } } });
-    expect(sectionBody("Learn")).toHaveTextContent(/^Weekly talks on Discord, archived on YouTube\./);
+    expect(sectionBody("Learn")).toHaveTextContent(/^Weekly talks, streamed live and archived on YouTube\./);
   });
 
   it("puts the server's highlights at the top, above what's running, in the same block", async () => {
