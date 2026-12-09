@@ -44,7 +44,7 @@ If you just want to test the news section without setting up the full database:
    flask --app kernelboard run --no-debugger --port 5001
    ```
 
-4. In another terminal, run the React dev server:
+4. In another terminal, run the frontend dev server:
 
    ```shell
    cd frontend && npm install && npm run dev
@@ -173,14 +173,14 @@ so check it with:
 curl -H "X-Forwarded-Proto: https" http://localhost:8000/health
 ```
 
-## React Web App [WIP]
+## Web App
 
-The React frontend is currently under development. Here's how to run it and view your changes locally.
+The frontend (`frontend/`, see `frontend/ARCHITECTURE.md`) is plain TypeScript built with Vite. Here's how to run it and view your changes locally.
 
 ### Build for Flask (Static Mode)
-To build the React app and serve it through the Flask backend at `http://localhost:5000/`:
+To build the frontend and serve it through the Flask backend at `http://localhost:5000/`:
 
-1. Make changes to your React code.
+1. Make changes to the frontend code.
 2. Run the following command to rebuild the static assets:
 
 ```bash
@@ -196,10 +196,10 @@ then run the Flask server:
 flask --app kernelboard run --debug
 ```
 
-> **Note:** You need to re-run this command **every time** you update the React code, as Flask serves from the generated `build/` folder.
+> **Note:** You need to re-run this command **every time** you update the frontend code, as Flask serves from the generated `kernelboard/static/app` folder.
 
 ### Development Mode (Live Reload)
-To preview React changes instantly (without rebuilding manually each time):
+To preview frontend changes instantly (without rebuilding manually each time):
 1. Start the Flask backend server as shown above.
 2. In a new terminal, run:
 
@@ -207,9 +207,9 @@ To preview React changes instantly (without rebuilding manually each time):
 cd frontend && npm run dev
 ```
 
-3. Open the React dev server (e.g. `http://localhost:5173/about`) in your browser.
+3. Open the dev server (e.g. `http://localhost:5173/home`) in your browser.
 
-> In this mode, the React app is served separately with hot-reloading. Use it for faster iteration during development.
+> In this mode, the frontend is served separately with hot-reloading. Use it for faster iteration during development.
 
 ### Test submission
 we pass the submission job to [discord-cluster-manager](https://github.com/gpu-mode/kernelbot), which will run the job and return the result to the gpumode backend. To test locally end-to-end, you should follow the instructions in the [discord-cluster-manager](https://github.com/gpu-mode/kernelbot) repo to set up the server locally.

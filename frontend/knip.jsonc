@@ -1,0 +1,8 @@
+{
+  "$schema": "https://unpkg.com/knip@5/schema-jsonc.json",
+  "entry": ["src/main.ts"],
+  "ignoreExportsUsedInFile": true,
+  // api.ts is the typed boundary for every Flask endpoint; the page still being ported
+  // (leaderboard) is the caller of the rest. Drop this once it lands.
+  "ignoreIssues": { "src/api/api.ts": ["exports"] }
+}

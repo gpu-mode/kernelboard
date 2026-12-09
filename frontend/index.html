@@ -38,7 +38,7 @@
       - The build moves this script to an external file (bootScript in vite.config.ts): the
         Flask CSP only allows same-origin script files.
       - Data: requestData() in src/api/api.ts adopts each prefetched response by exact URL, once.
-      Mirrors the routes in src/App.tsx and the URLs in src/api/api.ts; if they drift, the
+      Mirrors parseUrl in src/route.ts and the URLs in src/api/api.ts; if they drift, the
       only cost is an unused request.
     -->
     <script id="kb-boot">
@@ -75,7 +75,7 @@
         window.__kbPrefetch = prefetched;
       })();
     </script>
-    <script type="module" src="/src/main.tsx"></script>
+    <script type="module" src="/src/main.ts"></script>
   </head>
   <body>
     <div id="root"></div>
