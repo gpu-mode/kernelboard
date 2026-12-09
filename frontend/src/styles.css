@@ -380,6 +380,7 @@ p {
 }
 .site-logo img {
   display: block;
+  width: auto;
   height: 24px;
 }
 .site-nav {
@@ -523,6 +524,9 @@ p {
 
 .site-main {
   flex-grow: 1;
+  /* At least a screen tall, so the footer starts below the fold and doesn't jump down when a
+     page's content arrives after first paint. */
+  min-height: 100vh;
   /* The fixed nav is out of flow: content starts below it plus the page gap. */
   padding-top: calc(var(--header-height) + 24px);
   padding-bottom: 48px;
@@ -635,7 +639,10 @@ p {
 /* ---- Loading --------------------------------------------------------------------------- */
 
 .loading {
-  margin-top: 48px;
+  /* Padding, not margin: a first-child margin collapses through the page container and
+     moves the whole page 48px, which then jumps back up when content replaces the spinner
+     (CLS 0.85 on a slow load). */
+  padding-top: 48px;
   display: flex;
   flex-direction: column;
   align-items: center;

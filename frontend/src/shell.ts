@@ -89,6 +89,10 @@ export function createShell(root: HTMLElement): HTMLElement {
   home.href = "/";
   const logo = h("img");
   logo.alt = "GPU MODE";
+  // Intrinsic size (the SVGs are 3141x1700) so the box is reserved before the file loads;
+  // CSS sets the rendered height and the width follows the ratio.
+  logo.width = 3141;
+  logo.height = 1700;
   home.append(logo);
 
   const nav = h("nav", "site-nav");
