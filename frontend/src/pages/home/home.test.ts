@@ -1,5 +1,5 @@
 // The home page through the real app: route, data, render loop and DOM.
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { LeaderboardSummary } from "../../api/api";
 import { bootApp, click, heading, link, type, visible, type App } from "../../tests/harness";
 
@@ -36,6 +36,12 @@ afterEach(() => {
   app = null;
   vi.useRealTimers();
   vi.unstubAllGlobals();
+});
+
+// The CLI guide highlights code through a lazily imported chunk; import it up front so a cold
+// runner can't outlast vi.waitFor's 1 s default (see leaderboard.test.ts).
+beforeAll(async () => {
+  await import("../../markdown/markdown");
 });
 
 describe("home", () => {

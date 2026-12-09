@@ -1,7 +1,7 @@
 // The leaderboard page through the real app: route, data, render loop and DOM. Ports the
 // meaningful assertions of the React Leaderboard.test.tsx (fetch counts, tab sync, the code
 // sidebar's navigation and ⚡ flag) plus the bugs PR #275 fixed.
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { LeaderboardDetail, UserSubmissionsResponse } from "../../api/api";
 import { bootApp, click, visible, type App } from "../../tests/harness";
 import { lineWindow } from "./codeView";
@@ -81,6 +81,13 @@ const sidebarOpen = () => sidebar().classList.contains("lb-sidebar-open");
 const sidebarTitle = () => sidebar().querySelector("h2")!.textContent;
 const codeRequests = () => app!.requests.filter((r) => r.path === "/api/codes");
 const historyRequests = () => app!.fetched.filter((path) => path.startsWith("/api/submissions"));
+
+// The code view highlights through a lazily imported chunk (marked + Prism). Import it up
+// front so the app's dynamic import resolves from the module cache: on a cold CI runner the
+// first import can outlast vi.waitFor's 1 s default and fail the test for no product reason.
+beforeAll(async () => {
+  await import("../../markdown/markdown");
+});
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
