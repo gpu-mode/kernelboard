@@ -11,7 +11,7 @@ import { needsLoad, settle, settledRemote } from "../../remote";
 import { encode, type LeaderboardTab, type Route } from "../../route";
 import type { Effects, Frame, FrameEvents, Nav, PageState, State } from "../../state";
 import { errorAlertNode, loadingNode } from "../../ui";
-import { closeFirstSubmission, firstSubmissionCloseRequested, renderFirstSubmission } from "../home/firstSubmission";
+import { closeFirstSubmission, firstSubmissionCloseRequested, renderFirstSubmission } from "../competitions/firstSubmission";
 import { codeView, copyToClipboard, renderCodeView, type CodeViewDom } from "./codeView";
 import { historyDialogOpen, historyInput, leaveHistory, loadHistory, renderHistory, type Viewer } from "./history";
 import { rankingsDom, rankingsInput, renderRankings, type RankingsDom } from "./rankings";

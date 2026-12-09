@@ -2,7 +2,10 @@
 // `st` holds only data (serializable apart from the raw events, which live one frame).
 // DOM nodes live in each module's `domCache`, never here.
 import type {
+  Community,
   LeaderboardDetail,
+  Lecture,
+  MyBoard,
   LeaderboardSummariesResponse,
   NewsPost,
   SearchUsersResponse,
@@ -41,8 +44,10 @@ export type Notice = {
  * (pageStateFor in app.ts); entering a page starts it fresh, like a remount.
  */
 export type PageState =
-  // focusPending: a navigation here moves focus once the content is in.
-  | { type: "home"; firstSubmissionOpen: boolean; focusPending: boolean }
+  // The index at /. firstSubmissionOpen: the "How to submit" guide (the grid's dialog).
+  | { type: "home"; firstSubmissionOpen: boolean }
+  // The competitions grid. focusPending: a navigation here moves focus once the content is in.
+  | { type: "competitions"; firstSubmissionOpen: boolean; focusPending: boolean }
   // ---- News, Lectures, Live, Login (rw-pages) ----
   // scrollPending: a push/boot to a post's #anchor scrolls there once the markdown is in.
   | { type: "news"; scrollPending: boolean }
@@ -94,21 +99,13 @@ export type LiveData = {
 /** The submission open in the code sidebar, and the list prev/next steps through. */
 export type CodeSidebar = { submission: SelectedSubmission; list: NavigationItem[]; index: number };
 
-/** A Discord scheduled lecture, parsed from /api/events (times: epoch ms). */
-export type Lecture = {
-  id: string;
-  name: string;
-  description: string; // "" when the event has none
-  start: number;
-  end: number | null;
-  url: string; // "" when Discord gave none
-};
-
 /** Remote data. Lifetime: the app; each slot keeps the latest response for its key. */
 export type DataState = {
   me: Remote<User>;
   logout: Remote<null>;
-  summaries: Remote<LeaderboardSummariesResponse>;
+  summaries: Remote<LeaderboardSummariesResponse>; // key: the request's flags (home: none)
+  community: Remote<Community>; // key: "community"
+  myBoards: Remote<MyBoard[]>; // key: the signed-in user's id
   // ---- rw-pages ----
   news: Remote<NewsPost[]>;
   events: Remote<Lecture[]>;

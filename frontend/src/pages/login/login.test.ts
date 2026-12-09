@@ -34,13 +34,13 @@ describe("login", () => {
     for (const provider of ["discord", "google", "github"]) {
       const a = link(new RegExp(`continue with ${provider}`, "i"));
       // returnTo is URL-encoded so paths with ?/& survive.
-      expect(a).toHaveAttribute("href", `/api/auth/${provider}?next=%2Fhome`);
+      expect(a).toHaveAttribute("href", `/api/auth/${provider}?next=%2F`);
     }
-    expect(nextOf(/continue with discord/i)).toBe("/home");
+    expect(nextOf(/continue with discord/i)).toBe("/");
   });
 
   it("forwards returnTo as next, query string and hash intact", async () => {
-    for (const returnTo of ["/leaderboard/42?tab=reference", "/news/post#some-heading", "/home?use_beta=&competition=pmpp-v2"]) {
+    for (const returnTo of ["/leaderboard/42?tab=reference", "/news/post#some-heading", "/competitions?use_beta=&competition=pmpp-v2"]) {
       app?.stop();
       await boot(`/login?returnTo=${encodeURIComponent(returnTo)}`);
       expect(nextOf(/continue with discord/i)).toBe(returnTo);
@@ -52,7 +52,7 @@ describe("login", () => {
     for (const returnTo of ["https://evil.com", "//evil.com/x", "evil", "/\\evil.com", "/\\/evil.com", "/\t/evil.com", "/\t\\evil.com", "/\n/evil.com"]) {
       app?.stop();
       await boot(`/login?returnTo=${encodeURIComponent(returnTo)}`);
-      expect(nextOf(/continue with google/i)).toBe("/home");
+      expect(nextOf(/continue with google/i)).toBe("/");
     }
   });
 

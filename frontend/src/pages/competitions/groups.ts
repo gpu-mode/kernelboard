@@ -1,17 +1,20 @@
+// Which section a leaderboard belongs in, and which competition: shared by the competitions
+// grid and the home page, so both say the same thing about the same boards.
 import type { LeaderboardSummary } from "../../api/api";
+import { isExpired } from "../../lib/date/utils";
 
-export interface CompetitionGroup {
+export type CompetitionGroup = {
   id: string;
   title: string;
   leaderboards: LeaderboardSummary[];
   latestDeadline: string;
-}
+};
 
-interface CompetitionDefinition {
+type CompetitionDefinition = {
   id: string;
   title: string;
   leaderboardNames: string[];
-}
+};
 
 // Exact membership comes from gpu-mode/reference-kernels/problems/*.yaml:
 // https://github.com/gpu-mode/reference-kernels/tree/main/problems
@@ -130,9 +133,10 @@ function deadlineTime(deadline: string): number {
   return Number.isNaN(time) ? Number.NEGATIVE_INFINITY : time;
 }
 
-// The caller supplies only ended leaderboards, including any ended members of
-// a competition whose other leaderboards are still active.
-export function groupCompletedLeaderboards(
+// Boards grouped into their competitions, newest deadline first. The grid passes only ended
+// boards (so an ended member of a competition still running is listed on its own); the home
+// page passes every public board to tell which competitions have fully closed.
+export function groupLeaderboards(
   leaderboards: LeaderboardSummary[],
 ): CompetitionGroup[] {
   const groups = new Map<string, CompetitionGroup>();
@@ -165,4 +169,48 @@ export function groupCompletedLeaderboards(
     if (aTime !== bTime) return aTime > bTime ? -1 : 1;
     return a.title.localeCompare(b.title) || a.id.localeCompare(b.id);
   });
+}
+
+// The always-open practice problems: the grid's Getting Started section, never "Now running".
+const BEGINNER_PROBLEM_NAMES = new Set([
+  "conv2d_v2",
+  "grayscale_v2",
+  "histogram_v2",
+  "matmul_v2",
+  "prefixsum_v2",
+  "sort_v2",
+  "vectoradd_v2",
+  "vectorsum_v2",
+  "conv2d_v3",
+  "grayscale_v3",
+  "histogram_v3",
+  "matmul_v3",
+  "prefixsum_v3",
+  "sort_v3",
+  "vectoradd_v3",
+  "vectorsum_v3",
+]);
+
+export type Sections = {
+  active: LeaderboardSummary[];
+  beginner: LeaderboardSummary[];
+  private: LeaderboardSummary[];
+  completed: LeaderboardSummary[];
+};
+
+export function splitSections(leaderboards: LeaderboardSummary[], now: number): Sections {
+  const sections: Sections = { active: [], beginner: [], private: [], completed: [] };
+  for (const lb of leaderboards) {
+    if (isExpired(lb.deadline, now)) sections.completed.push(lb);
+    else if (lb.visibility === "closed") sections.private.push(lb);
+    else if (BEGINNER_PROBLEM_NAMES.has(lb.name.toLowerCase())) sections.beginner.push(lb);
+    else sections.active.push(lb);
+  }
+  return sections;
+}
+
+/** A competition is over once every one of its boards is. */
+export function competitionClosed(group: CompetitionGroup, now: number): boolean {
+  for (const lb of group.leaderboards) if (!isExpired(lb.deadline, now)) return false;
+  return true;
 }
