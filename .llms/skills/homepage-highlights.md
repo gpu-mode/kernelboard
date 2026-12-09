@@ -47,13 +47,13 @@ announcement time (or link the highlight to an external page that goes live then
 Use the script; it validates every entry first and changes nothing if one is invalid:
 
 ```sh
-python scripts/set_highlights.py board-staging ~/highlights.json   # staging first
-python scripts/set_highlights.py board ~/highlights.json           # then prod
-python scripts/set_highlights.py board --clear                     # remove them all
+python scripts/set_highlights.py ~/highlights.json   # set them (replaces the whole list)
+python scripts/set_highlights.py --clear             # remove them all
 ```
 
-It needs the Northflank CLI, logged in (`npm i -g @northflank/cli`, `northflank login`;
-team `kernelbot`, project `deploy`). Northflank restarts the service to apply the change.
+It sets them on the Northflank service `board` (gpumode.com; team `kernelbot`, project
+`deploy`) and needs the Northflank CLI, logged in (`npm i -g @northflank/cli`,
+`northflank login`). Northflank restarts the service to apply the change, with no downtime.
 
 **Why a script and not a raw CLI call:** `northflank update service runtime-environment`
 replaces the service's whole own environment. Sending only `HOMEPAGE_HIGHLIGHTS` would delete
@@ -78,11 +78,11 @@ reload). Set an `end` for anything time-bound, so the top doesn't go stale.
 
 ## Checking
 
-1. On staging (`https://site--board-staging--dxfjds728w5v.code.run`), once it's restarted:
-   `curl -s <staging>/api/community | python -m json.tool` shows `highlights` with only the
-   live entries (empty before `start`).
-2. Open `/` and check the line reads well at phone width.
-3. Then set it on `board` and check https://www.gpumode.com the same way.
+There's no staging site: setting a highlight with a future `start` is the safe rehearsal,
+since nothing shows until then.
 
-To test the layout without exposing anything, use a placeholder title on staging with
-`start` in the past, look, then `--clear` it.
+1. Preview the wording locally first: run the site as in the README with the variable in
+   `.env` (`HOMEPAGE_HIGHLIGHTS='[...]'`, single-quoted, with a `start` in the past) and check `/` at phone width.
+2. After setting it on `board` and the restart, before `start`:
+   `curl -s https://www.gpumode.com/api/community | python -m json.tool` shows
+   `"highlights": []`. After `start`, it shows only the live entries, and `/` shows them.

@@ -4,7 +4,7 @@
 // for what's live: announcements (highlights, scheduled by the server) and any running
 // (non-practice) competition. Nothing here fails the page: a
 // source that can't load leaves its lines out, or says so in one quiet line.
-import { fetchCommunity, fetchMyBoards, type Community, type Highlight, type LeaderboardSummary, type Lecture, type MyBoard, type SubmissionStatus } from "../../api/api";
+import { fetchMyBoards, type Community, type Highlight, type LeaderboardSummary, type Lecture, type MyBoard, type SubmissionStatus } from "../../api/api";
 import { h, textSlot, writeText, type TextSlot } from "../../dom";
 import { formatDate, formatDateRange, formatList, formatMonthDay, formatTimeAgo, formatWeekday } from "../../lib/date/format";
 import { compareGpuTypes } from "../../lib/utils/gpu";
@@ -17,7 +17,7 @@ import { externalLink } from "../../ui";
 import { loadSummaries, summariesKey } from "../competitions/competitions";
 import { closeFirstSubmission, firstSubmissionCloseRequested, renderFirstSubmission } from "../competitions/firstSubmission";
 import { competitionClosed, groupLeaderboards, splitSections, type CompetitionGroup } from "../competitions/groups";
-import { hackathons, type Hackathon } from "../lectures/lectures";
+import { COMMUNITY_KEY, hackathons, loadCommunity, type Hackathon } from "../lectures/lectures";
 import { activeProjects } from "../workingGroups/workingGroups";
 import { recentItems, recentKey, type RecentItem } from "./recently";
 
@@ -37,7 +37,6 @@ const DISCORD_URL = "https://discord.gg/gpumode";
 const YOUTUBE_URL = "https://www.youtube.com/@GPUMODE";
 // The home page asks for the plain summaries, so it shares the boot prefetch and the grid's slot.
 const SUMMARIES = { useBeta: false, forceRefresh: false };
-const COMMUNITY_KEY = "community";
 const UPCOMING_SHOWN = 3;
 const PAST_SHOWN = 6;
 const RECENT_SHOWN = 5;
@@ -258,7 +257,7 @@ function buildHomeDom(): HomeDom {
   const learn = section("Learn", "Lectures");
   const learnLead = h("p", "home-text");
   const subscribers = h("span");
-  learnLead.append("Weekly talks on ", link("Discord", DISCORD_URL), ", archived on ", externalLink("", "YouTube", YOUTUBE_URL), subscribers, ".");
+  learnLead.append("Weekly talks, streamed live and archived on ", externalLink("", "YouTube", YOUTUBE_URL), subscribers, ".");
   const upcoming = h("ul", "home-list");
   const learnQuiet = quiet();
   const allLectures = countedLink("/lectures");
@@ -353,18 +352,6 @@ export function leaveHome(): void {
 // ---------------------------------------------------------------------------------------------
 // Render
 // ---------------------------------------------------------------------------------------------
-
-function loadCommunity(st: State, frame: Frame, fx: Effects): void {
-  if (!needsLoad(st.data.community, COMMUNITY_KEY)) return;
-  st.data.community = { type: "loading", key: COMMUNITY_KEY, since: frame.wallNow };
-  fx.run.push(() => {
-    void settle(fetchCommunity()).then((result) => {
-      const slot = st.data.community;
-      if (slot.type === "loading" && slot.key === COMMUNITY_KEY) st.data.community = settledRemote(COMMUNITY_KEY, result);
-      scheduleRender();
-    });
-  });
-}
 
 // Keyed by the user: a reply for someone who has since logged out is never shown as yours.
 function loadMyBoards(st: State, userId: string, frame: Frame, fx: Effects): void {
@@ -472,7 +459,7 @@ function buildLectureRow(row: LectureRow): void {
   const start = new Date(lecture.start);
   row.li.textContent = "";
   const content = h("span");
-  content.append(lecture.url === "" ? h("span", "home-strong", lecture.name) : externalLink("", lecture.name, lecture.url));
+  content.append(externalLink("", lecture.name, lecture.url));
   row.li.append(h("span", "home-date", `${formatWeekday(start)} ${formatMonthDay(start)}`), content);
 }
 

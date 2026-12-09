@@ -1,15 +1,20 @@
-// Lectures (/lectures, /events) through the real app: the Discord lectures, the calendar feed,
+// Lectures (/lectures, /events) through the real app: the upcoming lectures, the calendar feed,
 // and the hand-maintained hackathons' date rules.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { DiscordEvent } from "../../api/api";
 import { bootApp, click, heading, link, visible, type App } from "../../tests/harness";
+
+// An upcoming lecture as /api/community sends it.
+type UpcomingEvent = { id: string; name: string; description: string; scheduled_start_time: string; scheduled_end_time?: string | null; watch_url: string };
 
 const me = { authenticated: false, user: { id: null, provider: null, identity: null, display_name: null, avatar_url: null, is_admin: false } };
 
 let app: App | null = null;
 
-async function boot(url: string, events: { data: DiscordEvent[] } | { status: number; message: string } = { data: [] }) {
-  app = await bootApp(url, { "/api/me": { data: me }, "/api/events": events });
+async function boot(url: string, upcoming: UpcomingEvent[] | { status: number; message: string } = []) {
+  const community = Array.isArray(upcoming)
+    ? { data: { discord_members: null, lectures: null, upcoming, youtube_subscribers: null, highlights: [] } }
+    : upcoming;
+  app = await bootApp(url, { "/api/me": { data: me }, "/api/community": community });
   return app;
 }
 
@@ -105,16 +110,14 @@ describe("lectures", () => {
     expect(listUnder("Hackathons & competitions")).toEqual(["Nothing on the calendar right now. New events are announced on Discord."]);
   });
 
-  it("shows upcoming Discord lectures, hiding ones that have ended, with calendar and Discord links", async () => {
+  it("shows upcoming lectures, hiding ones that have ended, with calendar and YouTube links", async () => {
     vi.setSystemTime(new Date("2026-05-01T12:00:00Z"));
-    await boot("/lectures", {
-      data: [
-        { id: "1", name: "Past lecture", description: "", scheduled_start_time: "2026-04-01T17:00:00Z", event_url: "" },
-        { id: "2", name: "Running lecture", description: "Live now", scheduled_start_time: "2026-05-01T11:00:00Z", scheduled_end_time: "2026-05-01T13:00:00Z", event_url: "" },
-        { id: "3", name: "Next lecture", description: "", scheduled_start_time: "2026-05-08T17:00:00Z", event_url: "https://discord.com/events/1/3" },
-        { id: "4", name: "Broken lecture", description: "", scheduled_start_time: "soon", event_url: "" },
-      ],
-    });
+    await boot("/lectures", [
+        { id: "1", name: "Past lecture", description: "", scheduled_start_time: "2026-04-01T17:00:00Z", watch_url: "https://www.youtube.com/@GPUMODE/streams" },
+        { id: "2", name: "Running lecture", description: "Live now", scheduled_start_time: "2026-05-01T11:00:00Z", scheduled_end_time: "2026-05-01T13:00:00Z", watch_url: "https://www.youtube.com/@GPUMODE/streams" },
+        { id: "3", name: "Next lecture", description: "", scheduled_start_time: "2026-05-08T17:00:00Z", watch_url: "https://www.youtube.com/watch?v=next0000001" },
+        { id: "4", name: "Broken lecture", description: "", scheduled_start_time: "soon", watch_url: "https://www.youtube.com/@GPUMODE/streams" },
+    ]);
     expect(listUnder("Upcoming lectures")).toEqual(["Running lecture", "Next lecture"]);
     expect(row("Running lecture")).toHaveTextContent("Live now");
     expect(chipOf("Running lecture")).toBe("Live");
@@ -126,8 +129,11 @@ describe("lectures", () => {
     expect(params.get("text")).toBe("Next lecture");
     expect(params.get("dates")).toBe("20260508T170000Z/20260508T180000Z"); // no end: an hour
     expect(calendar).toHaveAttribute("target", "_blank");
-    expect(row("Next lecture")!.querySelector('a[href="https://discord.com/events/1/3"]')).toHaveTextContent("Open in Discord");
-    expect(row("Running lecture")).not.toHaveTextContent("Open in Discord");
+    // Lectures stream on YouTube: the scheduled stream when there is one, else the channel's streams.
+    expect(params.get("details")).toBe("Watch live on YouTube: https://www.youtube.com/watch?v=next0000001");
+    expect(row("Next lecture")!.querySelector('a[href="https://www.youtube.com/watch?v=next0000001"]')).toHaveTextContent("Watch on YouTube");
+    expect(row("Running lecture")!.querySelector('a[href="https://www.youtube.com/@GPUMODE/streams"]')).toHaveTextContent("Watch on YouTube");
+    expect(document.querySelector('main a[href*="discord.com/events"]')).toBeNull();
   });
 
   it("says so in one line when there are no lectures, or they failed to load", async () => {

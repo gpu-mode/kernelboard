@@ -110,7 +110,6 @@ export function start(): () => void {
       myBoards: { type: "idle" },
       // ---- rw-pages ----
       news: { type: "idle" },
-      events: { type: "idle" },
       live: { boards: null, request: null },
       // ---- end rw-pages ----
       // ---- Leaderboard trend chart

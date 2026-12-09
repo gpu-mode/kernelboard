@@ -39,7 +39,15 @@ def test_calendar_feed_returns_upcoming_events():
     assert "DTSTART:20990727T180000Z\r\n" in calendar
     assert "DTEND:20990727T192000Z\r\n" in calendar
     assert "SUMMARY:Fast kernels\\, from A\\;B\r\n" in calendar
-    assert "DESCRIPTION:Line one\\nLine two\\n\\nView on Discord: https://discord.com" in calendar
+    # Lectures stream on YouTube, never on Discord.
+    unfolded = calendar.replace("\r\n ", "")  # long lines fold at 75 octets
+    assert (
+        "DESCRIPTION:Line one\\nLine two\\n\\nWatch live on YouTube: https://www.youtube.com/@GPUMODE/live\r\n"
+        in unfolded
+    )
+    assert "LOCATION:https://www.youtube.com/@GPUMODE/live\r\n" in calendar
+    assert "URL:https://www.youtube.com/@GPUMODE/live\r\n" in calendar
+    assert "discord.com" not in calendar
     assert "TRANSP:TRANSPARENT\r\n" in calendar
 
 
