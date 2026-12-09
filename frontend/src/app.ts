@@ -3,6 +3,13 @@
 // See ARCHITECTURE.md for how pages plug in.
 import { getMe, logout } from "./api/api";
 import { scheduleRender, setRender } from "./loop";
+import {
+  competitionsInput,
+  competitionsPageState,
+  initialCompetitionsPage,
+  leaveCompetitions,
+  renderCompetitions,
+} from "./pages/competitions/competitions";
 import { homeInput, homePageState, initialHomePage, leaveHome, renderHome } from "./pages/home/home";
 // ---- rw-pages ----
 import { initialLecturesPage, lecturesInput, lecturesPageState, renderLectures } from "./pages/lectures/lectures";
@@ -38,6 +45,8 @@ function pageStateFor(route: Route, prev: PageState): PageState {
   switch (route.type) {
     case "home":
       return prev.type === "home" ? prev : initialHomePage();
+    case "competitions":
+      return prev.type === "competitions" ? prev : initialCompetitionsPage();
     // ---- rw-pages ----
     case "newsIndex":
     case "newsPost":
@@ -61,6 +70,9 @@ function leavePage(page: PageState): void {
   switch (page.type) {
     case "home":
       leaveHome();
+      return;
+    case "competitions":
+      leaveCompetitions();
       return;
     case "leaderboard":
       leaveLeaderboard();
@@ -94,6 +106,8 @@ export function start(): () => void {
       me: { type: "idle" },
       logout: { type: "idle" },
       summaries: { type: "idle" },
+      community: { type: "idle" },
+      myBoards: { type: "idle" },
       // ---- rw-pages ----
       news: { type: "idle" },
       events: { type: "idle" },
@@ -137,7 +151,10 @@ export function start(): () => void {
     let pageNav: Nav | null = null;
     switch (st.route.type) {
       case "home":
-        pageNav = homeInput(st, homePageState(st.page), st.route, ev);
+        homeInput(homePageState(st.page), ev);
+        break;
+      case "competitions":
+        pageNav = competitionsInput(st, competitionsPageState(st.page), st.route, ev);
         break;
       // ---- rw-pages ----
       case "newsIndex":
@@ -250,7 +267,10 @@ export function start(): () => void {
     let pageRoot: HTMLElement;
     switch (route.type) {
       case "home":
-        pageRoot = renderHome(st, homePageState(st.page), route, frame, fx);
+        pageRoot = renderHome(st, homePageState(st.page), frame, fx);
+        break;
+      case "competitions":
+        pageRoot = renderCompetitions(st, competitionsPageState(st.page), route, frame, fx);
         break;
       case "leaderboard":
         pageRoot = renderLeaderboard(st, leaderboardPageState(st.page), route, frame, fx, leaderboardReads);

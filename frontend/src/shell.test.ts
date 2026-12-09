@@ -5,6 +5,7 @@ import { bootApp, click, link, visible, type App } from "./tests/harness";
 const signedOut = { authenticated: false, user: { id: null, provider: null, identity: null, display_name: null, avatar_url: null, is_admin: false } };
 const sara = { authenticated: true, user: { id: "test-id-1", provider: "discord", identity: "123", display_name: "sara", avatar_url: "https://cdn.discordapp.com/sara.png", is_admin: false } };
 const summaries = { data: { leaderboards: [], now: "2025-01-01T00:00:00Z" } };
+const community = { discord_members: null, lectures: null, upcoming: [], youtube_subscribers: null, highlights: [] };
 
 let app: App | null = null;
 
@@ -17,36 +18,54 @@ afterEach(() => {
 
 describe("shell", () => {
   it("renders the sections in order, routes them in-app, and underlines the active one", async () => {
-    app = await bootApp("/home", { "/api/me": { data: signedOut }, "/api/leaderboard-summaries": summaries, "/api/news": { data: [] } });
+    app = await bootApp("/", {
+      "/api/me": { data: signedOut },
+      "/api/leaderboard-summaries": summaries,
+      "/api/community": { data: community },
+      "/api/news": { data: [] },
+    });
     const nav = document.querySelector('nav[aria-label="Main"]')!;
     const sections = [...nav.querySelectorAll("a")].map((a) => [a.textContent, a.getAttribute("href")]);
     expect(sections).toEqual([
-      ["Leaderboards", "/"],
       ["Lectures", "/lectures"],
-      ["Working Groups", "/working-groups"],
+      ["Competitions", "/competitions"],
+      ["Working groups", "/working-groups"],
       ["News", "/news"],
     ]);
-    // Home is the Leaderboards section, so it's underlined on arrival.
-    expect(link("Leaderboards")).toHaveAttribute("aria-current", "page");
+    // The wordmark is the way home, and home is no section: nothing is underlined there.
+    const wordmark = document.querySelector<HTMLAnchorElement>("header a.site-logo")!;
+    expect(wordmark).toHaveAttribute("href", "/");
+    expect(wordmark.querySelector("img")).toHaveAttribute("alt", "GPU MODE");
+    expect(nav.querySelectorAll('[aria-current="page"]')).toHaveLength(0);
     click(link("News"));
     await app.settle();
     expect(location.pathname).toBe("/news");
     expect(link("News")).toHaveAttribute("aria-current", "page");
     expect(document.querySelector("main h1")).toHaveTextContent(/^News$/);
-    expect(link("Leaderboards")).not.toHaveAttribute("aria-current");
-    click(link("Leaderboards"));
+    click(link("Competitions"));
     await app.settle();
-    expect(location.pathname).toBe("/home");
-    expect(link("Leaderboards")).toHaveAttribute("aria-current", "page");
+    expect(location.pathname).toBe("/competitions");
+    expect(link("Competitions")).toHaveAttribute("aria-current", "page");
     expect(link("News")).not.toHaveAttribute("aria-current");
+    click(wordmark);
+    await app.settle();
+    expect(location.pathname).toBe("/");
+    expect(nav.querySelectorAll('[aria-current="page"]')).toHaveLength(0);
   });
 
-  it("underlines Lectures for the old /events alias and Leaderboards on a leaderboard", async () => {
+  it("underlines Lectures for the old /events alias, and Competitions on a leaderboard, /live and the old /home", async () => {
     app = await bootApp("/events", { "/api/me": { data: signedOut } });
     expect(link("Lectures")).toHaveAttribute("aria-current", "page");
     app.stop();
     app = await bootApp("/leaderboard/339", { "/api/me": { data: signedOut }, "/api/leaderboard/339": { data: { deadline: "2025-01-01T00:00:00Z", description: "", name: "grayscale", reference: "", starter: "", benchmarks: [], gpu_types: [], rankings: {} } } });
-    expect(link("Leaderboards")).toHaveAttribute("aria-current", "page");
+    expect(link("Competitions")).toHaveAttribute("aria-current", "page");
+    app.stop();
+    app = await bootApp("/live", { "/api/me": { data: signedOut }, "/api/leaderboard-summaries": summaries });
+    expect(link("Competitions")).toHaveAttribute("aria-current", "page");
+    app.stop();
+    app = await bootApp("/competitions", { "/api/me": { data: signedOut }, "/api/leaderboard-summaries": summaries });
+    expect(location.pathname).toBe("/competitions");
+    expect(link("Competitions")).toHaveAttribute("aria-current", "page");
   });
 
   it("keeps Discord one click away, opening in a new tab", async () => {
@@ -65,7 +84,7 @@ describe("shell", () => {
   });
 
   it("cycles the theme light -> dark -> system and persists it", async () => {
-    app = await bootApp("/home", { "/api/me": { data: signedOut }, "/api/leaderboard-summaries": summaries });
+    app = await bootApp("/competitions", { "/api/me": { data: signedOut }, "/api/leaderboard-summaries": summaries });
     const toggle = visible("button").find((b) => b.getAttribute("aria-label") === "Switch to light mode")!;
     expect(document.documentElement.dataset["theme"]).toBe("light"); // system, and the test OS is light
     click(toggle);
@@ -82,15 +101,16 @@ describe("shell", () => {
     expect(document.documentElement.dataset["theme"]).toBe("light");
   });
 
-  it("shows Login when signed out and nothing while /api/me is in flight", async () => {
-    app = await bootApp("/home", { "/api/me": { data: signedOut }, "/api/leaderboard-summaries": summaries });
+  it("shows Log in when signed out and nothing while /api/me is in flight", async () => {
+    app = await bootApp("/competitions", { "/api/me": { data: signedOut }, "/api/leaderboard-summaries": summaries });
     expect(visible('[data-testid="login-btn"]')[0]).toHaveAttribute("href", "/login");
+    expect(visible('[data-testid="login-btn"]')[0]).toHaveTextContent(/^Log in$/);
     expect(visible('[data-testid="profile-avatar"]')).toHaveLength(0);
   });
 
   it("shows the avatar and a logout-only menu, logs out, and reports it", async () => {
     let session: unknown = sara;
-    app = await bootApp("/home", {
+    app = await bootApp("/competitions", {
       "/api/me": () => ({ data: session }),
       "/api/logout": () => {
         session = signedOut;
@@ -117,7 +137,7 @@ describe("shell", () => {
   });
 
   it("closes the menu on Escape (focus back on the avatar) and on outside clicks", async () => {
-    app = await bootApp("/home", { "/api/me": { data: sara }, "/api/leaderboard-summaries": summaries });
+    app = await bootApp("/competitions", { "/api/me": { data: sara }, "/api/leaderboard-summaries": summaries });
     const avatar = visible('[data-testid="profile-avatar"]')[0]!;
     click(avatar);
     await app.settle();
@@ -133,7 +153,7 @@ describe("shell", () => {
   });
 
   it("reports a failed logout", async () => {
-    app = await bootApp("/home", { "/api/me": { data: sara }, "/api/leaderboard-summaries": summaries, "/api/logout": { status: 500, message: "server down" } });
+    app = await bootApp("/competitions", { "/api/me": { data: sara }, "/api/leaderboard-summaries": summaries, "/api/logout": { status: 500, message: "server down" } });
     click(visible('[data-testid="profile-avatar"]')[0]!);
     await app.settle();
     click(visible('[data-testid="logout-btn"]')[0]!);

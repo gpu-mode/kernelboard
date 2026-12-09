@@ -5,8 +5,9 @@ const parse = (path: string) => parseUrl(new URL(path, "https://www.gpumode.com"
 
 describe("parseUrl", () => {
   it("parses every route App.tsx had", () => {
-    expect(parse("/").type).toBe("home");
-    expect(parse("/home").type).toBe("home");
+    expect(parse("/")).toEqual({ type: "home" });
+    expect(parse("/competitions").type).toBe("competitions");
+    expect(parse("/home").type).toBe("competitions"); // the grid's old URL
     expect(parse("/leaderboard/42")).toEqual({ type: "leaderboard", id: "42", tab: "rankings" });
     expect(parse("/leaderboard/42?tab=Reference")).toEqual({ type: "leaderboard", id: "42", tab: "reference" });
     expect(parse("/leaderboard/42/editor?tab=rankings")).toEqual({ type: "leaderboard", id: "42", tab: "reference" });
@@ -21,11 +22,21 @@ describe("parseUrl", () => {
     expect(parse("/500")).toEqual({ type: "error", code: 500 });
     expect(parse("/nope/deeper")).toEqual({ type: "notFound", path: "/nope/deeper" });
     expect(parse("/home/extra").type).toBe("notFound");
+    expect(parse("/competitions/extra").type).toBe("notFound");
   });
 
-  it("parses the home flags, archive state and anchor", () => {
+  it("parses the competitions flags, archive state and anchor, at the new URL and the old /home", () => {
+    const expected = {
+      type: "competitions",
+      useBeta: true,
+      forceRefresh: true,
+      competition: "pmpp-v2",
+      archiveSearch: "sort",
+      anchor: "completed-competitions",
+    };
+    expect(parse("/competitions?use_beta&force_refresh&competition=pmpp-v2&archive_search=sort#completed-competitions")).toEqual(expected);
     expect(parse("/home?use_beta&force_refresh&competition=pmpp-v2&archive_search=sort#completed-competitions")).toEqual({
-      type: "home",
+      type: "competitions",
       useBeta: true,
       forceRefresh: true,
       competition: "pmpp-v2",
@@ -41,10 +52,10 @@ describe("parseUrl", () => {
       return encode(route.returnTo);
     };
     expect(returnTo("/leaderboard/7?tab=submission")).toBe("/leaderboard/7?tab=submission");
-    expect(returnTo("//evil.com")).toBe("/home");
-    expect(returnTo("/\\evil.com")).toBe("/home");
-    expect(returnTo("https://evil.com/x")).toBe("/home");
-    expect(returnTo("/login?returnTo=/news")).toBe("/home");
+    expect(returnTo("//evil.com")).toBe("/");
+    expect(returnTo("/\\evil.com")).toBe("/");
+    expect(returnTo("https://evil.com/x")).toBe("/");
+    expect(returnTo("/login?returnTo=/news")).toBe("/");
     expect(parse("/login?error=access_denied&message=nope")).toMatchObject({ error: { code: "access_denied", message: "nope" } });
   });
 });
@@ -52,8 +63,9 @@ describe("parseUrl", () => {
 describe("encode", () => {
   it("round-trips canonical URLs", () => {
     for (const url of [
-      "/home",
-      "/home?use_beta=&competition=pmpp-v2&archive_search=a+b#completed-competitions",
+      "/",
+      "/competitions",
+      "/competitions?use_beta=&competition=pmpp-v2&archive_search=a+b#completed-competitions",
       "/leaderboard/42?tab=submission",
       "/news",
       "/news/post#heading",
@@ -70,8 +82,11 @@ describe("encode", () => {
     }
   });
 
-  it("canonicalizes / and the old editor URL", () => {
-    expect(encode(parse("/"))).toBe("/home");
+  it("canonicalizes the old /home (keeping its query) and the old editor URL", () => {
+    expect(encode(parse("/home"))).toBe("/competitions");
+    expect(encode(parse("/home?competition=pmpp-v2&archive_search=sort#completed-competitions"))).toBe(
+      "/competitions?competition=pmpp-v2&archive_search=sort#completed-competitions",
+    );
     expect(encode(parse("/leaderboard/9/editor"))).toBe("/leaderboard/9?tab=reference");
   });
 });
@@ -83,14 +98,14 @@ describe("sanitize", () => {
     expect(sanitize(login, me)).toEqual({ type: "newsIndex" });
   });
   it("leaves everything else alone, by identity", () => {
-    const home: Route = parse("/home");
+    const home: Route = parse("/competitions");
     expect(sanitize(home, { type: "idle" })).toBe(home);
     expect(sanitize(login, { type: "idle" })).toBe(login);
   });
 });
 
 describe("appLinkUrl", () => {
-  const current = new URL("https://www.gpumode.com/home?competition=x");
+  const current = new URL("https://www.gpumode.com/competitions?competition=x");
   const clickOn = (href: string, init: MouseEventInit = {}, attrs: Record<string, string> = {}) => {
     const a = document.createElement("a");
     a.setAttribute("href", href);
@@ -112,7 +127,7 @@ describe("appLinkUrl", () => {
 
   it("routes plain same-origin app links", () => {
     expect(clickOn("/leaderboard/1")).toBe("https://www.gpumode.com/leaderboard/1");
-    expect(clickOn("/home#completed-competitions")).toBe("https://www.gpumode.com/home#completed-competitions");
+    expect(clickOn("/competitions#completed-competitions")).toBe("https://www.gpumode.com/competitions#completed-competitions");
   });
 
   it("leaves modified clicks, other targets, downloads, server paths and other origins to the browser", () => {
@@ -125,7 +140,7 @@ describe("appLinkUrl", () => {
     expect(clickOn("/api/logout")).toBeNull();
     expect(clickOn("/static/images/x.png")).toBeNull();
     expect(clickOn("https://github.com/gpu-mode")).toBeNull();
-    expect(clickOn("/home?competition=x#top")).toBeNull(); // same page, hash only
+    expect(clickOn("/competitions?competition=x#top")).toBeNull(); // same page, hash only
   });
 });
 

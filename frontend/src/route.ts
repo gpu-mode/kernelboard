@@ -12,8 +12,11 @@ export type LeaderboardTab = "rankings" | "reference" | "submission";
 export type LoginError = { code: string; message: string | null };
 
 export type Route =
+  | { type: "home" }
+  // The competitions grid. Its old URL, /home, parses here too, so old links (and their
+  // query) keep working: boot replaces them with the canonical /competitions.
   | {
-      type: "home";
+      type: "competitions";
       useBeta: boolean;
       forceRefresh: boolean;
       // null: the overview. Otherwise one completed competition's cards.
@@ -35,14 +38,7 @@ export type Route =
   | { type: "error"; code: 401 | 500 }
   | { type: "notFound"; path: string };
 
-export const HOME: Route = {
-  type: "home",
-  useBeta: false,
-  forceRefresh: false,
-  competition: null,
-  archiveSearch: "",
-  anchor: null,
-};
+export const HOME: Route = { type: "home" };
 
 function parseTab(raw: string | null): LeaderboardTab {
   switch (raw?.toLowerCase()) {
@@ -99,10 +95,12 @@ export function parseUrl(url: URL): Route {
   const notFound: Route = { type: "notFound", path: url.pathname };
   switch (path[0]) {
     case undefined:
+      return { type: "home" };
     case "home":
+    case "competitions":
       if (path.length > 1) return notFound;
       return {
-        type: "home",
+        type: "competitions",
         useBeta: params.has("use_beta"),
         forceRefresh: params.has("force_refresh"),
         competition: params.get("competition"),
@@ -159,13 +157,15 @@ function withQuery(path: string, params: URLSearchParams): string {
 /** Route -> path + query + hash. The canonical URL: boot replaces a non-canonical one. */
 export function encode(route: Route): string {
   switch (route.type) {
-    case "home": {
+    case "home":
+      return "/";
+    case "competitions": {
       const params = new URLSearchParams();
       if (route.useBeta) params.set("use_beta", "");
       if (route.forceRefresh) params.set("force_refresh", "");
       if (route.competition !== null) params.set("competition", route.competition);
       if (route.archiveSearch !== "") params.set("archive_search", route.archiveSearch);
-      return withQuery("/home", params) + (route.anchor === null ? "" : `#${route.anchor}`);
+      return withQuery("/competitions", params) + (route.anchor === null ? "" : `#${route.anchor}`);
     }
     case "leaderboard":
       return `/leaderboard/${encodeURIComponent(route.id)}?tab=${route.tab}`;
@@ -182,7 +182,7 @@ export function encode(route: Route): string {
     case "login": {
       const params = new URLSearchParams();
       const returnTo = encode(route.returnTo);
-      if (returnTo !== "/home") params.set("returnTo", returnTo);
+      if (returnTo !== "/") params.set("returnTo", returnTo);
       if (route.error !== null) {
         params.set("error", route.error.code);
         if (route.error.message !== null) params.set("message", route.error.message);

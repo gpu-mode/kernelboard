@@ -207,7 +207,7 @@ To preview frontend changes instantly (without rebuilding manually each time):
 cd frontend && npm run dev
 ```
 
-3. Open the dev server (e.g. `http://localhost:5173/home`) in your browser.
+3. Open the dev server (e.g. `http://localhost:5173/`) in your browser.
 
 > In this mode, the frontend is served separately with hot-reloading. Use it for faster iteration during development.
 

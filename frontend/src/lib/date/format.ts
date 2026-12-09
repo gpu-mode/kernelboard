@@ -8,6 +8,9 @@ const MONTH_YEAR = new Intl.DateTimeFormat("en-US", { month: "short", year: "num
 const MONTH = new Intl.DateTimeFormat("en-US", { month: "short" });
 const WEEKDAY = new Intl.DateTimeFormat("en-US", { weekday: "short" });
 const TIME = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", timeZoneName: "short" });
+const MONTH_DAY = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" });
+const AGO = new Intl.RelativeTimeFormat("en-US", { numeric: "always" });
+const LIST = new Intl.ListFormat("en-US", { style: "long", type: "conjunction" });
 
 /** A "YYYY-MM-DD" calendar day as its local midnight, or null if it isn't a real day. */
 export function parseDay(day: string): Date | null {
@@ -49,4 +52,36 @@ export function formatWeekday(date: Date): string {
 /** "5:00 PM PDT", or with an end "5:00 – 6:30 PM PDT". */
 export function formatTimeRange(start: Date, end: Date | null): string {
   return end === null ? TIME.format(start) : TIME.formatRange(start, end);
+}
+
+/** "Dec 11" */
+export function formatMonthDay(date: Date): string {
+  return MONTH_DAY.format(date);
+}
+
+const MINUTE_MS = 60 * 1000;
+const HOUR_MS = 60 * MINUTE_MS;
+const DAY_MS = 24 * HOUR_MS;
+
+/**
+ * How long before `now` `at` was, in its largest whole unit: "just now", "5 minutes ago",
+ * "3 hours ago", "1 day ago", "2 weeks ago", "3 months ago", "1 year ago". Times are epoch ms;
+ * `now` is the frame's wall clock, so every label in a frame agrees. The future reads as now.
+ */
+export function formatTimeAgo(at: number, now: number): string {
+  const elapsed = Math.max(0, now - at);
+  const days = Math.floor(elapsed / DAY_MS);
+  if (elapsed < MINUTE_MS) return "just now";
+  if (elapsed < HOUR_MS) return AGO.format(-Math.floor(elapsed / MINUTE_MS), "minute");
+  if (elapsed < DAY_MS) return AGO.format(-Math.floor(elapsed / HOUR_MS), "hour");
+  if (days < 7) return AGO.format(-days, "day");
+  if (days < 30) return AGO.format(-Math.floor(days / 7), "week");
+  // A month is 30.44 days on average; 30 to 30.44 days still says "1 month".
+  if (days < 365) return AGO.format(-Math.max(1, Math.floor(days / 30.44)), "month");
+  return AGO.format(-Math.floor(days / 365), "year");
+}
+
+/** "B200, H100, and MI300" */
+export function formatList(items: string[]): string {
+  return LIST.format(items);
 }

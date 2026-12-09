@@ -17,6 +17,9 @@ export type Competition = {
   location: string;
   lumaUrl: string;
   description?: string;
+  // The id of its leaderboards' competition in pages/competitions/groups.ts, when it has
+  // some: the home page's "Recently" then lists it once, as those leaderboards closing.
+  competition?: string;
 };
 
 export const inPersonEvents: InPersonEvent[] = [
@@ -67,6 +70,7 @@ export const kernelCompetitions: Competition[] = [
     location: "Online",
     lumaUrl: "/news/linear-algebra-kernels-age-of-research",
     description: "Open competition on classical linear algebra kernels, starting with QR and eigh on B200.",
+    competition: "linear-algebra",
   },
   {
     title: "The $1.1M AMD x GPU MODE - E2E Model Speedrun",
@@ -82,5 +86,6 @@ export const kernelCompetitions: Competition[] = [
     location: "Online",
     lumaUrl: "https://lu.ma/9n27uem4",
     description: "Build fast NVFP4 kernels for Blackwell GPUs.",
+    competition: "nvidia-nvfp4",
   },
 ];

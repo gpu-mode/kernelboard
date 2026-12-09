@@ -2,9 +2,10 @@
 import { h, icon, writeText } from "../../dom";
 import { externalLink, sectionHeader } from "../../ui";
 
-type Project = { name: string; description: string; link?: string };
+export type Project = { name: string; description: string; link?: string };
 
-const activeProjects: Project[] = [
+// Also the home page's Build section.
+export const activeProjects: Project[] = [
   {
     name: "Project Popcorn",
     description: "Building a superhuman GPU kernel programmer. We are especially looking for contributions in evaluation infrastructure.",

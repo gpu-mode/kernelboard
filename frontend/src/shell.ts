@@ -9,14 +9,15 @@ import { themeModeIcon, themeModeLabel } from "./theme";
 
 // Which top-level section a route belongs to. One exhaustive switch, so a new route has to
 // pick its section (or none) instead of each link guessing with its own predicate.
-type NavSection = "leaderboards" | "lectures" | "workingGroups" | "news";
+// Home is reached through the wordmark and belongs to no section.
+type NavSection = "lectures" | "competitions" | "workingGroups" | "news";
 
 function navSection(route: Route): NavSection | null {
   switch (route.type) {
-    case "home":
+    case "competitions":
     case "leaderboard":
     case "live":
-      return "leaderboards";
+      return "competitions";
     case "lectures":
       return "lectures";
     case "workingGroups":
@@ -24,6 +25,7 @@ function navSection(route: Route): NavSection | null {
     case "newsIndex":
     case "newsPost":
       return "news";
+    case "home":
     case "login":
     case "privacy":
     case "error":
@@ -60,12 +62,11 @@ function shellDom(): ShellDom {
   return domCache;
 }
 
-// Ordered by what people come for: the competitions first, community last. Labels match the
-// page titles they open (the old "Events"/"Projects" didn't).
+// In the home page's order: learn, compete, build, then what's new.
 const NAV_LINKS: { section: NavSection; label: string; href: string }[] = [
-  { section: "leaderboards", label: "Leaderboards", href: "/" },
   { section: "lectures", label: "Lectures", href: "/lectures" },
-  { section: "workingGroups", label: "Working Groups", href: "/working-groups" },
+  { section: "competitions", label: "Competitions", href: "/competitions" },
+  { section: "workingGroups", label: "Working groups", href: "/working-groups" },
   { section: "news", label: "News", href: "/news" },
 ];
 
@@ -107,19 +108,18 @@ export function createShell(root: HTMLElement): HTMLElement {
 
   const tools = h("div", "site-tools");
   // The community lives on Discord; keep it one click away instead of buried in the footer.
-  const discord = h("a", "button button-outlined button-small button-pill site-discord", "Discord");
+  // Discord and Log in are plain text links, like the sections.
+  const discord = h("a", "site-tool-link site-discord", "Discord");
   discord.href = DISCORD_URL;
   discord.target = "_blank";
   discord.rel = "noopener external";
-  discord.append(icon("arrowOutward", "icon-18 button-end-icon"));
 
   const themeButton = h("button", "icon-button");
   themeButton.type = "button";
 
-  const login = h("a", "button button-outlined button-small button-pill");
+  const login = h("a", "site-tool-link", "Log in");
   login.href = "/login";
   login.dataset["testid"] = "login-btn";
-  login.append(icon("login", "icon-18 button-start-icon"), "Login");
 
   const avatarButton = h("button", "icon-button avatar-button");
   avatarButton.type = "button";
@@ -142,7 +142,7 @@ export function createShell(root: HTMLElement): HTMLElement {
   logoutItem.append(logoutIcon, "Logout");
   menu.append(logoutItem);
 
-  tools.append(discord, themeButton, login, avatarButton, menu);
+  tools.append(discord, login, avatarButton, themeButton, menu);
   bar.append(home, nav, tools);
 
   const main = h("main", "site-main");

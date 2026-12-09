@@ -119,8 +119,22 @@ def get_og_tags_for_path(path: str, get_leaderboard_name=None, get_news_item=Non
         return og
 
     # Home page
-    if path in ("", "home"):
-        og["url"] = f"{BASE_URL}/home"
+    if path == "":
+        og["description"] = (
+            "GPU MODE is a community for ML systems developers: lectures, "
+            "kernel competitions and working groups."
+        )
+        og["url"] = f"{BASE_URL}/"
+        return og
+
+    # The competitions grid (/home is its old URL; the app redirects it)
+    if path in ("competitions", "home"):
+        og["title"] = "Competitions | GPU MODE"
+        og["description"] = (
+            "GPU kernel competitions. Submit a kernel, get benchmarked on real "
+            "hardware, and climb the rankings."
+        )
+        og["url"] = f"{BASE_URL}/competitions"
         return og
 
     return og

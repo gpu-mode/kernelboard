@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { LeaderboardSummary } from "../../api/api";
-import { groupCompletedLeaderboards } from "./competitions";
+import { groupLeaderboards } from "./groups";
 
 function board(
   id: number,
@@ -18,9 +18,9 @@ function board(
   };
 }
 
-describe("groupCompletedLeaderboards", () => {
+describe("groupLeaderboards", () => {
   it("uses exact manifest membership across AMD competitions, NVIDIA variants, and linear algebra", () => {
-    const groups = groupCompletedLeaderboards([
+    const groups = groupLeaderboards([
       board(399, "amd-fp8-mm"),
       board(563, "amd-all2all"),
       board(763, "amd-mxfp4-mm"),
@@ -46,7 +46,7 @@ describe("groupCompletedLeaderboards", () => {
   });
 
   it("keeps original PMPP, v2, and future ended v3 leaderboards separate", () => {
-    const groups = groupCompletedLeaderboards([
+    const groups = groupLeaderboards([
       board(340, "grayscale"),
       board(538, "grayscale_v2"),
       board(778, "grayscale_v3"),
@@ -76,7 +76,7 @@ describe("groupCompletedLeaderboards", () => {
       board(901, "matmul_v4"),
       board(902, "qr_v3"),
     ];
-    const groups = groupCompletedLeaderboards(unknown);
+    const groups = groupLeaderboards(unknown);
 
     expect(
       groups.map(({ id, title, leaderboards }) => ({
@@ -89,9 +89,9 @@ describe("groupCompletedLeaderboards", () => {
       { id: "leaderboard-901", title: "matmul_v4", members: [901] },
       { id: "leaderboard-902", title: "qr_v3", members: [902] },
     ]);
-    expect(groupCompletedLeaderboards([...unknown].reverse())).toEqual(groups);
+    expect(groupLeaderboards([...unknown].reverse())).toEqual(groups);
     expect(
-      groupCompletedLeaderboards([board(900, "renamed-challenge")]).map(
+      groupLeaderboards([board(900, "renamed-challenge")]).map(
         (group) => group.id,
       ),
     ).toEqual(["leaderboard-900"]);
@@ -102,7 +102,7 @@ describe("groupCompletedLeaderboards", () => {
     const latest = board(539, "histogram_v2", "2026-04-03T08:00:00Z");
     const algebra = board(774, "qr_v2", "2026-04-03T03:00:00-07:00");
     const input = [older, algebra, latest];
-    const groups = groupCompletedLeaderboards(input);
+    const groups = groupLeaderboards(input);
 
     expect(groups).toMatchObject([
       { id: "linear-algebra", leaderboards: [algebra] },
@@ -126,7 +126,7 @@ describe("groupCompletedLeaderboards", () => {
   });
 
   it("breaks equal deadline ties by title and keeps same-name unknown boards distinct", () => {
-    const groups = groupCompletedLeaderboards([
+    const groups = groupLeaderboards([
       board(902, "same-name"),
       board(900, "z-last"),
       board(901, "same-name"),
@@ -142,7 +142,7 @@ describe("groupCompletedLeaderboards", () => {
 
   it("includes only supplied members and preserves private-board metadata", () => {
     const helion = { ...board(766, "causal_conv1d"), visibility: "closed" };
-    const groups = groupCompletedLeaderboards([
+    const groups = groupLeaderboards([
       helion,
       board(496, "trimul"),
       board(771, "princeton_cross_entropy"),
@@ -161,7 +161,7 @@ describe("groupCompletedLeaderboards", () => {
   });
 
   it("keeps invalid-deadline boards visible after dated groups", () => {
-    const groups = groupCompletedLeaderboards([
+    const groups = groupLeaderboards([
       board(900, "unknown", "invalid"),
       board(538, "grayscale_v2", "invalid"),
       board(539, "histogram_v2", "2026-01-01T00:00:00Z"),
@@ -180,6 +180,6 @@ describe("groupCompletedLeaderboards", () => {
   });
 
   it("returns no groups for an empty archive", () => {
-    expect(groupCompletedLeaderboards([])).toEqual([]);
+    expect(groupLeaderboards([])).toEqual([]);
   });
 });

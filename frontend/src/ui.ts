@@ -1,5 +1,5 @@
 // View chunks every page shows the same way. Each returns a fresh node: callers cache it in
-// their domCache keyed by what it was built from (see StatusDom in pages/home/home.ts).
+// their domCache keyed by what it was built from (see StatusDom in pages/competitions/competitions.ts).
 import { h, icon, textSlot, type TextSlot } from "./dom";
 import { gpuJoke } from "./lib/gpuJokes";
 

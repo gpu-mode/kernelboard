@@ -44,8 +44,11 @@
         var page = null;
         var urls = ["/api/me"];
         var match;
-        if (path === "/" || path === "/home") {
+        if (path === "/") {
           page = "home";
+          urls.push("/api/leaderboard-summaries", "/api/community");
+        } else if (path === "/competitions" || path === "/home") {
+          page = "competitions";
           if (!query.has("use_beta") && !query.has("force_refresh")) urls.push("/api/leaderboard-summaries");
         } else if ((match = /^\/leaderboard\/([^/]+)\/?$/.exec(path))) {
           urls.push("/api/leaderboard/" + match[1]);

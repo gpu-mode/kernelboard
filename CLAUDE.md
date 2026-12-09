@@ -34,7 +34,13 @@ It has two arrays: `inPersonEvents` (one-day events) and `kernelCompetitions` (m
 },
 ```
 
+If a competition entry has leaderboards on the site, set `competition` to their competition's id in `frontend/src/pages/competitions/groups.ts` (e.g. `competition: "nvidia-nvfp4"`): the home page's "Recently" then lists it once, as its leaderboards closing.
+
 **Past entries hide themselves.** An event stays listed through the end of its last local day (`date`, or `endDate` for a competition), so no cleanup is needed. In-person events show a "Today" chip on their day and "Upcoming" before it; competitions show "Ongoing" between `startDate` and `endDate`, "Upcoming" before. Both arrays render as one list sorted by start date; the order within the file doesn't matter. A `lumaUrl` that is a site path (e.g. `/news/<slug>`) opens in place, anything else in a new tab.
+
+## Home Page Highlights
+
+Announcements at the top of the home page come from the `HOMEPAGE_HIGHLIGHTS` env var on Northflank, never from the repo (it's public; the server hides each one until its start time). Set them with `scripts/set_highlights.py`. See `.llms/skills/homepage-highlights.md`. Never commit an unannounced highlight's content.
 
 ## Lectures
 

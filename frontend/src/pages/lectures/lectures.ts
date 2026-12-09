@@ -1,12 +1,12 @@
 // Lectures (/lectures, also /events): the upcoming lectures from Discord (/api/events) with the
 // calendar feed and the YouTube archive, then the hand-maintained hackathons and kernel
 // competitions (hackathons.ts).
-import { fetchEvents, type DiscordEvent } from "../../api/api";
+import { fetchEvents, type Lecture } from "../../api/api";
 import { h, icon, textSlot, writeText, type TextSlot } from "../../dom";
 import { dayParts, formatDate, formatDateRange, formatTimeRange, formatWeekday, parseDay } from "../../lib/date/format";
 import { scheduleRender } from "../../loop";
 import { needsLoad, settle, settledRemote } from "../../remote";
-import type { Effects, Frame, FrameEvents, Lecture, PageState, State } from "../../state";
+import type { Effects, Frame, FrameEvents, PageState, State } from "../../state";
 import { externalButton, externalLink, sectionHeader } from "../../ui";
 import { inPersonEvents, kernelCompetitions } from "./hackathons";
 
@@ -35,25 +35,6 @@ const HOUR_MS = 60 * 60 * 1000;
 // Data
 // ---------------------------------------------------------------------------------------------
 
-/** /api/events -> lectures. An event whose start isn't a time can't be scheduled: dropped. */
-function parseLectures(events: DiscordEvent[]): Lecture[] {
-  const lectures: Lecture[] = [];
-  for (const event of events) {
-    const start = Date.parse(event.scheduled_start_time);
-    if (Number.isNaN(start)) continue;
-    const end = event.scheduled_end_time === undefined ? Number.NaN : Date.parse(event.scheduled_end_time);
-    lectures.push({
-      id: event.id,
-      name: event.name,
-      description: event.description,
-      start,
-      end: Number.isNaN(end) || end < start ? null : end,
-      url: event.event_url,
-    });
-  }
-  return lectures;
-}
-
 // A lecture without an end time is listed until it starts.
 const lectureEnd = (lecture: Lecture) => lecture.end ?? lecture.start;
 
@@ -72,7 +53,8 @@ export function googleCalendarEventUrl(lecture: Lecture): string {
 
 // The hand-maintained lists, merged and in date order. In-person events are one local day; a
 // competition runs from its first through its last local day, or stays open (lastDay null).
-type Hackathon = {
+// Also the home page's "Recently" source for events that ended.
+export type Hackathon = {
   title: string;
   firstDay: Date;
   lastDay: Date | null;
@@ -80,6 +62,7 @@ type Hackathon = {
   url: string;
   description: string | null;
   onLabel: "Today" | "Ongoing"; // the chip while it's on
+  competition: string | null; // its leaderboards' competition id (hackathons.ts)
 };
 
 // Hand-written dates: a typo is a bug in hackathons.ts, so it throws.
@@ -89,11 +72,11 @@ function day(date: string): Date {
   return parsed;
 }
 
-function hackathons(): Hackathon[] {
+export function hackathons(): Hackathon[] {
   const all: Hackathon[] = [];
   for (const event of inPersonEvents) {
     const date = day(event.date);
-    all.push({ title: event.title, firstDay: date, lastDay: date, location: event.location, url: event.lumaUrl, description: event.description ?? null, onLabel: "Today" });
+    all.push({ title: event.title, firstDay: date, lastDay: date, location: event.location, url: event.lumaUrl, description: event.description ?? null, onLabel: "Today", competition: null });
   }
   for (const event of kernelCompetitions) {
     all.push({
@@ -104,13 +87,14 @@ function hackathons(): Hackathon[] {
       url: event.lumaUrl,
       description: event.description ?? null,
       onLabel: "Ongoing",
+      competition: event.competition ?? null,
     });
   }
   return all.sort((a, b) => a.firstDay.getTime() - b.firstDay.getTime());
 }
 
 // The moment after a local day: its next midnight.
-const dayAfter = (date: Date) => new Date(date.getFullYear(), date.getMonth(), date.getDate() + 1).getTime();
+export const dayAfter = (date: Date) => new Date(date.getFullYear(), date.getMonth(), date.getDate() + 1).getTime();
 
 // ---------------------------------------------------------------------------------------------
 // domCache
@@ -314,7 +298,7 @@ function loadEvents(st: State, frame: Frame, fx: Effects): void {
   if (!needsLoad(st.data.events, EVENTS_KEY)) return;
   st.data.events = { type: "loading", key: EVENTS_KEY, since: frame.wallNow };
   fx.run.push(() => {
-    void settle(fetchEvents().then(parseLectures)).then((result) => {
+    void settle(fetchEvents()).then((result) => {
       const slot = st.data.events;
       if (slot.type === "loading" && slot.key === EVENTS_KEY) st.data.events = settledRemote(EVENTS_KEY, result);
       scheduleRender();

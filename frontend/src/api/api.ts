@@ -167,8 +167,92 @@ export type DiscordEvent = {
   name: string;
   description: string;
   scheduled_start_time: string;
-  scheduled_end_time?: string;
+  scheduled_end_time?: string | null; // events.py passes Discord's null through
   event_url: string;
+};
+
+/** A Discord scheduled lecture, parsed from /api/events (times: epoch ms). */
+export type Lecture = {
+  id: string;
+  name: string;
+  description: string; // "" when the event has none
+  start: number;
+  end: number | null;
+  url: string; // "" when Discord gave none
+};
+
+/** Discord events -> lectures. An event whose start isn't a time can't be scheduled: dropped. */
+function parseLectures(events: DiscordEvent[]): Lecture[] {
+  const lectures: Lecture[] = [];
+  for (const event of events) {
+    const start = Date.parse(event.scheduled_start_time);
+    if (Number.isNaN(start)) continue;
+    const end = event.scheduled_end_time === undefined || event.scheduled_end_time === null ? Number.NaN : Date.parse(event.scheduled_end_time);
+    lectures.push({
+      id: event.id,
+      name: event.name,
+      description: event.description,
+      start,
+      end: Number.isNaN(end) || end < start ? null : end,
+      url: event.event_url,
+    });
+  }
+  return lectures;
+}
+
+// Mirrors kernelboard/api/community.py.
+type CommunityPayload = {
+  discord_members: number | null;
+  lectures: { count: number; recent: Array<{ number: number; title: string; url: string; published: string }> } | null;
+  upcoming: DiscordEvent[];
+  youtube_subscribers: number | null;
+  highlights: Highlight[];
+};
+
+/** An announcement for the top of the home page; the server sends only live ones. text: "" for none. */
+export type Highlight = { title: string; href: string; text: string };
+
+/** A recorded lecture on YouTube. published: epoch ms. */
+export type RecordedLecture = { number: number; title: string; url: string; published: number };
+
+/** /api/community, parsed. null: that upstream has never answered the server. */
+export type Community = {
+  discordMembers: number | null;
+  lectureCount: number | null; // the highest lecture number
+  recentLectures: RecordedLecture[]; // newest first
+  upcoming: Lecture[];
+  youtubeSubscribers: number | null;
+  highlights: Highlight[]; // newest first, already filtered to what's live
+};
+
+/** The session user's latest submission on a board, as /api/me/boards words its state. */
+export type SubmissionStatus = "pending" | "running" | "timed_out" | "failed" | "passed";
+
+// Mirrors kernelboard/api/me.py::list_my_boards.
+type MyBoardPayload = {
+  id: number;
+  name: string;
+  deadline: string;
+  gpu_type: string | null;
+  rank: number | null;
+  ranked: number;
+  score: number | null;
+  next_score: number | null;
+  latest_submission: { id: number; time: string; status: SubmissionStatus };
+};
+
+/**
+ * One of your boards (times: epoch ms). standing is null while you have no ranked run on the
+ * board's GPU; nextScore is null in first place.
+ */
+export type MyBoard = {
+  id: number;
+  name: string;
+  deadline: number;
+  gpuType: string | null;
+  ranked: number;
+  standing: { rank: number; score: number; nextScore: number | null } | null;
+  latest: { id: number; time: number; status: SubmissionStatus };
 };
 
 type CustomTrendDataPoint = {
@@ -316,8 +400,43 @@ export function fetchUserSubmissions(
   );
 }
 
-export function fetchEvents(): Promise<DiscordEvent[]> {
-  return requestData<DiscordEvent[]>("fetch events", "/api/events");
+export async function fetchEvents(): Promise<Lecture[]> {
+  return parseLectures(await requestData<DiscordEvent[]>("fetch events", "/api/events"));
+}
+
+export async function fetchCommunity(): Promise<Community> {
+  const data = await requestData<CommunityPayload>("fetch community", "/api/community");
+  const recentLectures: RecordedLecture[] = [];
+  for (const lecture of data.lectures?.recent ?? []) {
+    const published = Date.parse(lecture.published);
+    if (!Number.isNaN(published)) recentLectures.push({ number: lecture.number, title: lecture.title, url: lecture.url, published });
+  }
+  return {
+    discordMembers: data.discord_members,
+    lectureCount: data.lectures === null ? null : data.lectures.count,
+    recentLectures,
+    upcoming: parseLectures(data.upcoming),
+    youtubeSubscribers: data.youtube_subscribers,
+    highlights: data.highlights,
+  };
+}
+
+// The server answers only for the session user (401 signed out).
+export async function fetchMyBoards(): Promise<MyBoard[]> {
+  const data = await requestData<MyBoardPayload[]>("fetch your boards", "/api/me/boards");
+  const boards: MyBoard[] = [];
+  for (const board of data) {
+    boards.push({
+      id: board.id,
+      name: board.name,
+      deadline: Date.parse(board.deadline),
+      gpuType: board.gpu_type,
+      ranked: board.ranked,
+      standing: board.rank === null || board.score === null ? null : { rank: board.rank, score: board.score, nextScore: board.next_score },
+      latest: { id: board.latest_submission.id, time: Date.parse(board.latest_submission.time), status: board.latest_submission.status },
+    });
+  }
+  return boards;
 }
 
 export function fetchCustomTrend(
