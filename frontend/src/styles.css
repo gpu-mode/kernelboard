@@ -3663,6 +3663,9 @@ html[data-theme="dark"] .login {
 }
 
 .home-now {
+  display: flex; /* render: flex or none */
+  flex-direction: column;
+  gap: 12px; /* between highlights and "Now running"; hidden parts take no gap */
   margin: 0 0 40px;
   padding: 2px 0 2px 16px;
   border-left: 2px solid var(--text);

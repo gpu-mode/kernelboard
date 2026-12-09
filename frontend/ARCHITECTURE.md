@@ -147,11 +147,13 @@ export function renderNews(st: State, route: NewsIndexRoute, frame: Frame, fx: E
 
 - **Home** (`/`): a typographic index that never fails as a whole. Its slots are the shared
   `summaries` (the plain request, so it adopts the boot prefetch and the grid's data),
-  `community` (`/api/community`: Discord member count, YouTube lectures, Discord scheduled
-  events) and, signed in, `myBoards` (`/api/me/boards`, keyed by the user id). Each section
+  `community` (`/api/community`: Discord member count, YouTube lectures and subscriber count,
+  Discord scheduled events, live highlights) and, signed in, `myBoards` (`/api/me/boards`, keyed by the user id). Each section
   reads its source as pending/error/loaded and leaves its lines out or says so in one quiet
   line. Recently is a pure merge (`recently.ts`) on the frame's wall clock; render wakes once a
   minute so the "N days ago" labels follow. "How to submit" opens the grid's CLI dialog.
+  Highlights (server-scheduled announcements, see `.llms/skills/homepage-highlights.md`) and
+  "Now running" share the one bordered block on top; it's hidden when both are empty.
 
 - **Leaderboard**: `route.tab` is the tab (a tab click returns a replace nav, as the React
   page synced `?tab=`). The code sidebar and selected submission are `st.page` state; runs

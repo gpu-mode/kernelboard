@@ -49,6 +49,8 @@ const COMMUNITY = {
     { id: "e1", name: "The Ultimate MoE Training Handbook", description: "", scheduled_start_time: "2026-12-11T19:00:00Z", scheduled_end_time: null, event_url: "https://discord.com/events/1/e1" },
     { id: "e2", name: "Together Compiler", description: "", scheduled_start_time: "2026-12-15T19:00:00Z", scheduled_end_time: "2026-12-15T20:00:00Z", event_url: "https://discord.com/events/1/e2" },
   ],
+  youtube_subscribers: 35400,
+  highlights: [] as Array<{ title: string; href: string; text: string }>,
 };
 
 const signedOut = { authenticated: false, user: { id: null, provider: null, identity: null, display_name: null, avatar_url: null, is_admin: false } };
@@ -163,6 +165,43 @@ describe("home", () => {
     expect(talk).toHaveAttribute("href", "https://discord.com/events/1/e1");
     expect(talk).toHaveAttribute("target", "_blank");
     expect(link("All 125 lectures")).toHaveAttribute("href", "/lectures");
+  });
+
+  it("counts YouTube subscribers when the server knows them, and leaves the count out when not", async () => {
+    await boot();
+    expect(sectionBody("Learn")).toHaveTextContent(/^Weekly talks on Discord, archived on YouTube \(35,400 subscribers\)\./);
+    app!.stop();
+
+    await boot({ "/api/community": { data: { ...COMMUNITY, youtube_subscribers: null } } });
+    expect(sectionBody("Learn")).toHaveTextContent(/^Weekly talks on Discord, archived on YouTube\./);
+  });
+
+  it("puts the server's highlights at the top, above what's running, in the same block", async () => {
+    const highlights = [
+      { title: "Something new", href: "/news/something-new", text: "The details are in the post." },
+      { title: "Elsewhere", href: "https://example.com/elsewhere", text: "" },
+    ];
+    await boot({ "/api/community": { data: { ...COMMUNITY, highlights } } }, [...BOARDS, AMD]);
+    const tops = visible(".home-now");
+    expect(tops).toHaveLength(1);
+    const items = [...tops[0]!.querySelectorAll(".home-now-item")].map((p) => p.textContent);
+    expect(items[0]).toBe("Something newThe details are in the post.");
+    expect(items[1]).toBe("Elsewhere");
+    expect(items[2]).toMatch(/^Now running: amd-mxfp4-mm/);
+    // A site path routes in the app; anything else opens in a new tab.
+    expect(link("Something new")).toHaveAttribute("href", "/news/something-new");
+    expect(link("Something new")).not.toHaveAttribute("target");
+    expect(link("Elsewhere")).toHaveAttribute("target", "_blank");
+  });
+
+  it("shows the top block for a highlight alone, and not at all with neither", async () => {
+    await boot({ "/api/community": { data: { ...COMMUNITY, highlights: [{ title: "Only this", href: "/news/x", text: "" }] } } });
+    expect(visible(".home-now").map((node) => node.textContent)).toEqual(["Only this"]);
+    expect(document.querySelector("main")).not.toHaveTextContent("Now running");
+    app!.stop();
+
+    await boot();
+    expect(visible(".home-now")).toHaveLength(0);
   });
 
   it("puts the open practice problems and past competitions inline, grouped, public boards only", async () => {
@@ -291,7 +330,7 @@ describe("home", () => {
   });
 
   it("says so when the upstreams were never reached, and when nothing is scheduled", async () => {
-    await boot({ "/api/community": { data: { discord_members: null, lectures: null, upcoming: [] } } });
+    await boot({ "/api/community": { data: { discord_members: null, lectures: null, upcoming: [], youtube_subscribers: null, highlights: [] } } });
     expect(document.querySelector("main")).toHaveTextContent("working groups for the advanced. Find us on Discord.");
     expect(sectionBody("Learn")).toHaveTextContent("No lectures scheduled right now. New ones are announced on Discord.");
     expect(link("All lectures")).toBeTruthy();

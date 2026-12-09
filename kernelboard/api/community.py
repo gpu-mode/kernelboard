@@ -4,7 +4,10 @@
 - discord_members: the invite's approximate member count (public, no token).
 - lectures: the recorded lectures in the YouTube uploads feed (the latest ~15
   uploads), and the lecture count, which is the highest lecture number.
+- youtube_subscribers: the channel's subscriber count from the YouTube Data API
+  (YouTube rounds it publicly), or null when YOUTUBE_API_KEY isn't set.
 - upcoming: the Discord scheduled events, exactly as /api/events serves them.
+- highlights: the live announcements from HOMEPAGE_HIGHLIGHTS (kernelboard/lib/highlights.py).
 
 Cache: in-process, one slot per upstream, like events.py. Each worker refreshes
 a slot at most once an hour (two small GETs per worker per hour), so sharing it
@@ -15,17 +18,20 @@ slow request per worker per retry, not every request.
 """
 
 import logging
+import os
 import re
 import time
 import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any, Callable
 
 import requests
 from flask import Blueprint
 
 from kernelboard.api.events import _get_discord_events, _parse_datetime
+from kernelboard.lib.highlights import ENV_VAR as HIGHLIGHTS_ENV_VAR
+from kernelboard.lib.highlights import active_highlights
 from kernelboard.lib.status_code import http_success
 
 logger = logging.getLogger(__name__)
@@ -33,7 +39,9 @@ logger = logging.getLogger(__name__)
 community_bp = Blueprint("community_api", __name__, url_prefix="/community")
 
 DISCORD_INVITE_URL = "https://discord.com/api/v10/invites/gpumode?with_counts=true"
-YOUTUBE_FEED_URL = "https://www.youtube.com/feeds/videos.xml?channel_id=UCJgIbYl6C5no72a0NUAPcTA"
+YOUTUBE_CHANNEL_ID = "UCJgIbYl6C5no72a0NUAPcTA"
+YOUTUBE_FEED_URL = f"https://www.youtube.com/feeds/videos.xml?channel_id={YOUTUBE_CHANNEL_ID}"
+YOUTUBE_STATS_URL = f"https://www.googleapis.com/youtube/v3/channels?part=statistics&id={YOUTUBE_CHANNEL_ID}"
 TTL_SECONDS = 3600
 RETRY_SECONDS = 300
 TIMEOUT_SECONDS = (2, 3)  # connect, read
@@ -93,16 +101,46 @@ def parse_lectures_feed(xml: bytes) -> dict:
         # A lecture uploaded twice keeps its first upload: when it happened.
         if previous is not None and previous[0] <= published:
             continue
-        by_number[number] = (published, {
-            "number": number,
-            "title": match.group(2).strip(),
-            "url": f"https://www.youtube.com/watch?v={video_id}",
-            "published": published.isoformat(),
-        })
+        by_number[number] = (
+            published,
+            {
+                "number": number,
+                "title": match.group(2).strip(),
+                "url": f"https://www.youtube.com/watch?v={video_id}",
+                "published": published.isoformat(),
+            },
+        )
     if not by_number:
         raise ValueError("no lectures in the YouTube feed")
     newest_first = sorted(by_number.values(), key=lambda pair: pair[0], reverse=True)
     return {"count": max(by_number), "recent": [lecture for _, lecture in newest_first]}
+
+
+def parse_subscriber_count(payload: Any) -> int | None:
+    """The channel's subscriber count; None if the channel hides it."""
+    items = payload.get("items") if isinstance(payload, dict) else None
+    if not isinstance(items, list) or not items or not isinstance(items[0], dict):
+        raise ValueError("YouTube channels response has no items")
+    statistics = items[0].get("statistics")
+    if not isinstance(statistics, dict):
+        raise ValueError("YouTube channel has no statistics")
+    if statistics.get("hiddenSubscriberCount") is True:
+        return None
+    count = statistics.get("subscriberCount")
+    # The API sends counts as decimal strings.
+    if not isinstance(count, str) or not count.isdigit():
+        raise ValueError("YouTube channel has no subscriberCount")
+    return int(count)
+
+
+def fetch_subscribers() -> int | None:
+    key = os.environ.get("YOUTUBE_API_KEY", "")
+    if key == "":
+        return None  # optional: no key, no number (and no request)
+    # The key goes in a header, not the URL, so it can't end up in an error message or log.
+    response = requests.get(YOUTUBE_STATS_URL, headers={"X-Goog-Api-Key": key}, timeout=TIMEOUT_SECONDS)
+    response.raise_for_status()
+    return parse_subscriber_count(response.json())
 
 
 def fetch_member_count() -> int:
@@ -144,6 +182,7 @@ class Source:
 
 discord_members = Source("discord", fetch_member_count)
 lectures = Source("youtube", fetch_lectures)
+youtube_subscribers = Source("youtube_stats", fetch_subscribers)
 
 
 def _upcoming() -> list:
@@ -159,15 +198,17 @@ def _upcoming() -> list:
 def community():
     now = _now()
     # The upstreams are independent: wait for all of them at once, not one after another.
-    with ThreadPoolExecutor(max_workers=3) as pool:
+    with ThreadPoolExecutor(max_workers=4) as pool:
         upcoming = pool.submit(_upcoming)
-        for source in (discord_members, lectures):
+        for source in (discord_members, lectures, youtube_subscribers):
             if now >= source.refresh_at:
                 pool.submit(source.refresh, now)
     return http_success(
         data={
             "discord_members": discord_members.value,
             "lectures": lectures.value,
+            "youtube_subscribers": youtube_subscribers.value,
             "upcoming": upcoming.result(),
+            "highlights": active_highlights(os.environ.get(HIGHLIGHTS_ENV_VAR, ""), datetime.now(timezone.utc)),
         }
     )

@@ -1,9 +1,10 @@
 // Home (/): a plain typographic index. What GPU MODE is, one section per level (Learn: lectures,
 // Compete: kernel competitions, Build: working groups), then what happened recently. Every line
-// is real data, and a link. Signed in, "Your boards" takes the intro's place; a running
-// (non-practice) competition gets one "Now running" block on top. Nothing here fails the page: a
+// is real data, and a link. Signed in, "Your boards" takes the intro's place. On top, one block
+// for what's live: announcements (highlights, scheduled by the server) and any running
+// (non-practice) competition. Nothing here fails the page: a
 // source that can't load leaves its lines out, or says so in one quiet line.
-import { fetchCommunity, fetchMyBoards, type Community, type LeaderboardSummary, type Lecture, type MyBoard, type SubmissionStatus } from "../../api/api";
+import { fetchCommunity, fetchMyBoards, type Community, type Highlight, type LeaderboardSummary, type Lecture, type MyBoard, type SubmissionStatus } from "../../api/api";
 import { h, textSlot, writeText, type TextSlot } from "../../dom";
 import { formatDate, formatDateRange, formatList, formatMonthDay, formatTimeAgo, formatWeekday } from "../../lib/date/format";
 import { compareGpuTypes } from "../../lib/utils/gpu";
@@ -155,10 +156,14 @@ type BoardRow = { tr: HTMLTableRowElement; built: MyBoard; last: TextSlot; stamp
 
 type HomeDom = {
   root: HTMLDivElement; // cache lifetime: app (built on the first home frame), like every field
+  top: HTMLDivElement; // the bordered block holding highlights and "Now running"
+  highlights: HTMLDivElement;
+  highlightsShown: Highlight[]; // what `highlights` was built from (not DOM; same lifetime)
   now: InlineDom;
   intro: HTMLDivElement;
   members: HTMLSpanElement; // the "N of us on Discord." sentence
   membersText: TextSlot;
+  subscribers: TextSlot; // " (N subscribers)" after YouTube, or ""
   yours: HTMLDivElement;
   boardRows: Map<number, BoardRow>; // cache lifetime: while listed each frame
   boardBody: HTMLTableSectionElement;
@@ -217,7 +222,10 @@ function countedLink(href: string): { a: HTMLAnchorElement; slot: TextSlot } {
 function buildHomeDom(): HomeDom {
   const root = h("div", "container home");
 
-  const now = h("div", "home-now");
+  const top = h("div", "home-now");
+  const highlights = h("div");
+  const now = h("div");
+  top.append(highlights, now);
 
   const intro = h("div", "home-intro");
   const more1 = h("p", "home-intro-more");
@@ -249,7 +257,8 @@ function buildHomeDom(): HomeDom {
 
   const learn = section("Learn", "Lectures");
   const learnLead = h("p", "home-text");
-  learnLead.append("Weekly talks on ", link("Discord", DISCORD_URL), ", archived on ", externalLink("", "YouTube", YOUTUBE_URL), ".");
+  const subscribers = h("span");
+  learnLead.append("Weekly talks on ", link("Discord", DISCORD_URL), ", archived on ", externalLink("", "YouTube", YOUTUBE_URL), subscribers, ".");
   const upcoming = h("ul", "home-list");
   const learnQuiet = quiet();
   const allLectures = countedLink("/lectures");
@@ -286,13 +295,17 @@ function buildHomeDom(): HomeDom {
   const recentQuiet = quiet();
   recently.body.append(recent, recentQuiet.node, link("All news", "/news", "home-more"));
 
-  root.append(now, intro, yours, learn.root, compete.root, build.root, recently.root);
+  root.append(top, intro, yours, learn.root, compete.root, build.root, recently.root);
   return {
     root,
+    top,
+    highlights,
+    highlightsShown: [],
     now: { root: now, shown: [] },
     intro,
     members,
     membersText: textSlot(membersText),
+    subscribers: textSlot(subscribers),
     yours,
     boardRows: new Map(),
     boardBody,
@@ -390,6 +403,18 @@ function writeInline(chunk: InlineDom, boards: LeaderboardSummary[], build: (roo
 
 function boardLink(lb: LeaderboardSummary): HTMLAnchorElement {
   return link(lb.name, `/leaderboard/${lb.id}`, "home-mono");
+}
+
+function buildHighlights(root: HTMLElement, highlights: Highlight[]): void {
+  root.textContent = "";
+  for (const highlight of highlights) {
+    const p = h("p", "home-now-item");
+    const title = h("b", "home-strong");
+    title.append(anyLink(highlight.title, highlight.href));
+    p.append(title);
+    if (highlight.text !== "") p.append(h("br"), h("span", "home-muted", highlight.text));
+    root.append(p);
+  }
 }
 
 function buildNowRunning(root: HTMLElement, groups: CompetitionGroup[]): void {
@@ -544,9 +569,16 @@ export function renderHome(st: State, page: HomePage, frame: Frame, fx: Effects)
   const dom = homeDom();
   dom.stamp++;
 
-  // Now running.
+  // On top: highlights, then what's running.
+  const highlights = info === null ? [] : info.highlights;
+  if (highlights !== dom.highlightsShown) {
+    buildHighlights(dom.highlights, highlights);
+    dom.highlightsShown = highlights;
+  }
+  dom.highlights.style.display = highlights.length > 0 ? "block" : "none";
   const running = view === null ? [] : view.running;
   writeInline(dom.now, boardsOf(running), (root) => buildNowRunning(root, running));
+  dom.top.style.display = highlights.length > 0 || running.length > 0 ? "flex" : "none";
 
   // Signed in with boards: the table. Signed out (or none yet): the intro. While /api/me (or
   // your boards) is in flight, neither, so one doesn't flash before the other.
@@ -603,6 +635,8 @@ export function renderHome(st: State, page: HomePage, frame: Frame, fx: Effects)
         ? "No lectures scheduled right now. New ones are announced on Discord."
         : "",
   );
+  const subscriberCount = info === null ? null : info.youtubeSubscribers;
+  writeText(dom.subscribers, subscriberCount === null ? "" : ` (${COUNT.format(subscriberCount)} subscribers)`);
   const lectureCount = info === null ? null : info.lectureCount;
   writeText(dom.allLectures, lectureCount === null ? "All lectures" : `All ${lectureCount} lectures`);
 

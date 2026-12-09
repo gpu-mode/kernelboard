@@ -205,7 +205,12 @@ type CommunityPayload = {
   discord_members: number | null;
   lectures: { count: number; recent: Array<{ number: number; title: string; url: string; published: string }> } | null;
   upcoming: DiscordEvent[];
+  youtube_subscribers: number | null;
+  highlights: Highlight[];
 };
+
+/** An announcement for the top of the home page; the server sends only live ones. text: "" for none. */
+export type Highlight = { title: string; href: string; text: string };
 
 /** A recorded lecture on YouTube. published: epoch ms. */
 export type RecordedLecture = { number: number; title: string; url: string; published: number };
@@ -216,6 +221,8 @@ export type Community = {
   lectureCount: number | null; // the highest lecture number
   recentLectures: RecordedLecture[]; // newest first
   upcoming: Lecture[];
+  youtubeSubscribers: number | null;
+  highlights: Highlight[]; // newest first, already filtered to what's live
 };
 
 /** The session user's latest submission on a board, as /api/me/boards words its state. */
@@ -409,6 +416,8 @@ export async function fetchCommunity(): Promise<Community> {
     lectureCount: data.lectures === null ? null : data.lectures.count,
     recentLectures,
     upcoming: parseLectures(data.upcoming),
+    youtubeSubscribers: data.youtube_subscribers,
+    highlights: data.highlights,
   };
 }
 

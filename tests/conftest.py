@@ -9,6 +9,7 @@ already run instead, set:
 """
 
 import contextlib
+import logging
 import os
 import secrets
 import subprocess
@@ -134,3 +135,15 @@ def app(template_db, redis_url, monkeypatch):
 @pytest.fixture
 def client(app):
     return app.test_client()
+
+
+@pytest.fixture(autouse=True)
+def app_logs_reach_caplog():
+    """configure_logging stops the app's logger ("kernelboard", the parent of every
+    kernelboard.* module logger) from propagating to the root, where caplog listens. Let
+    records through during tests so assertions about what's logged see them."""
+    app_logger = logging.getLogger("kernelboard")
+    before = app_logger.propagate
+    app_logger.propagate = True
+    yield
+    app_logger.propagate = before

@@ -5,7 +5,7 @@ import { bootApp, click, link, visible, type App } from "./tests/harness";
 const signedOut = { authenticated: false, user: { id: null, provider: null, identity: null, display_name: null, avatar_url: null, is_admin: false } };
 const sara = { authenticated: true, user: { id: "test-id-1", provider: "discord", identity: "123", display_name: "sara", avatar_url: "https://cdn.discordapp.com/sara.png", is_admin: false } };
 const summaries = { data: { leaderboards: [], now: "2025-01-01T00:00:00Z" } };
-const community = { discord_members: null, lectures: null, upcoming: [] };
+const community = { discord_members: null, lectures: null, upcoming: [], youtube_subscribers: null, highlights: [] };
 
 let app: App | null = null;
 

@@ -64,13 +64,17 @@ def _response(status: int = 200, body: bytes = b"") -> requests.Response:
 class Upstream:
     """Answers requests.get by URL; each answer is a Response or an exception."""
 
-    def __init__(self, discord, youtube):
+    def __init__(self, discord, youtube, stats=None):
         self.answers = {community.DISCORD_INVITE_URL: discord, community.YOUTUBE_FEED_URL: youtube}
+        if stats is not None:
+            self.answers[community.YOUTUBE_STATS_URL] = stats
         self.calls: list[str] = []
+        self.headers: dict[str, dict] = {}
 
-    def get(self, url, timeout):
+    def get(self, url, timeout, headers=None):
         assert timeout == community.TIMEOUT_SECONDS
         self.calls.append(url)
+        self.headers[url] = headers or {}
         answer = self.answers[url]
         if isinstance(answer, Exception):
             raise answer
@@ -86,10 +90,12 @@ def clock(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def fresh_cache(monkeypatch):
-    for source in (community.discord_members, community.lectures):
+    for source in (community.discord_members, community.lectures, community.youtube_subscribers):
         monkeypatch.setattr(source, "value", None)
         monkeypatch.setattr(source, "refresh_at", 0.0)
     monkeypatch.setattr(community, "_get_discord_events", lambda: [])
+    monkeypatch.delenv("YOUTUBE_API_KEY", raising=False)
+    monkeypatch.delenv("HOMEPAGE_HIGHLIGHTS", raising=False)
 
 
 def _get(upstream: Upstream) -> dict:
@@ -131,8 +137,16 @@ def test_success_parses_members_and_lectures(clock):
 
 
 def test_upcoming_lectures_come_from_the_events_api(clock, monkeypatch):
-    events = [{"id": "1", "name": "Talk", "description": "", "scheduled_start_time": "2099-01-01T00:00:00+00:00",
-               "scheduled_end_time": None, "event_url": "https://discord.com/events/1/1"}]
+    events = [
+        {
+            "id": "1",
+            "name": "Talk",
+            "description": "",
+            "scheduled_start_time": "2099-01-01T00:00:00+00:00",
+            "scheduled_end_time": None,
+            "event_url": "https://discord.com/events/1/1",
+        }
+    ]
     monkeypatch.setattr(community, "_get_discord_events", lambda: events)
     assert _get(_ok())["upcoming"] == events
 
@@ -146,7 +160,13 @@ def test_upcoming_lectures_come_from_the_events_api(clock, monkeypatch):
 def test_timeouts_give_nulls_never_an_error(clock):
     upstream = Upstream(requests.Timeout("discord"), requests.ConnectTimeout("youtube"))
     data = _get(upstream)
-    assert data == {"discord_members": None, "lectures": None, "upcoming": []}
+    assert data == {
+        "discord_members": None,
+        "lectures": None,
+        "youtube_subscribers": None,
+        "upcoming": [],
+        "highlights": [],
+    }
     assert len(upstream.calls) == 2
 
 
@@ -222,3 +242,83 @@ def test_failed_refresh_keeps_the_last_good_value_and_backs_off(clock):
     back = _ok()
     _get(back)
     assert len(back.calls) == 2
+
+
+# ---- YouTube subscribers (optional API key) ----
+
+STATS = {
+    "items": [
+        {"id": community.YOUTUBE_CHANNEL_ID, "statistics": {"subscriberCount": "35400", "hiddenSubscriberCount": False}}
+    ]
+}
+
+
+def test_no_api_key_means_no_subscriber_count_and_no_request(clock):
+    upstream = _ok()
+    data = _get(upstream)
+    assert data["youtube_subscribers"] is None
+    assert community.YOUTUBE_STATS_URL not in upstream.calls
+
+
+def test_api_key_fetches_subscribers_with_the_key_in_a_header(clock, monkeypatch):
+    monkeypatch.setenv("YOUTUBE_API_KEY", "test-key-123")
+    upstream = Upstream(
+        _response(body=json.dumps(INVITE).encode()), _response(body=FEED), _response(body=json.dumps(STATS).encode())
+    )
+    data = _get(upstream)
+    assert data["youtube_subscribers"] == 35400
+    assert upstream.headers[community.YOUTUBE_STATS_URL] == {"X-Goog-Api-Key": "test-key-123"}
+    assert "key=" not in community.YOUTUBE_STATS_URL  # never in the URL, so never in an error message
+
+
+def test_a_hidden_subscriber_count_is_null(clock, monkeypatch):
+    monkeypatch.setenv("YOUTUBE_API_KEY", "k")
+    hidden = {"items": [{"statistics": {"hiddenSubscriberCount": True}}]}
+    upstream = Upstream(
+        _response(body=json.dumps(INVITE).encode()), _response(body=FEED), _response(body=json.dumps(hidden).encode())
+    )
+    assert _get(upstream)["youtube_subscribers"] is None
+
+
+def test_a_failed_stats_call_keeps_the_page_and_does_not_log_the_key(clock, monkeypatch, caplog):
+    monkeypatch.setenv("YOUTUBE_API_KEY", "secret-key-xyz")
+    upstream = Upstream(
+        _response(body=json.dumps(INVITE).encode()), _response(body=FEED), _response(status=403, body=b"{}")
+    )
+    data = _get(upstream)
+    assert data["youtube_subscribers"] is None
+    assert data["discord_members"] == 32053
+    assert "youtube_stats refresh failed" in caplog.text
+    assert "secret-key-xyz" not in caplog.text
+
+
+# ---- Highlights ----
+
+
+def test_only_started_highlights_are_sent_and_future_text_never_leaves_the_server(clock, monkeypatch):
+    monkeypatch.setenv(
+        "HOMEPAGE_HIGHLIGHTS",
+        json.dumps(
+            [
+                {"title": "Live one", "href": "/news/live-one", "text": "Out now", "start": "2020-01-01T00:00:00Z"},
+                {"title": "Not yet announced", "href": "/news/later", "start": "2999-01-01T00:00:00Z"},
+            ]
+        ),
+    )
+    app = Flask(__name__)
+    api = Blueprint("community_hl_api", __name__, url_prefix="/api")
+    api.register_blueprint(community_bp)
+    app.register_blueprint(api)
+    with patch("kernelboard.api.community.requests.get", _ok().get):
+        response = app.test_client().get("/api/community")
+    assert response.get_json()["data"]["highlights"] == [
+        {"title": "Live one", "href": "/news/live-one", "text": "Out now"}
+    ]
+    assert b"Not yet announced" not in response.data and b"/news/later" not in response.data
+
+
+def test_malformed_highlights_never_break_the_page(clock, monkeypatch):
+    monkeypatch.setenv("HOMEPAGE_HIGHLIGHTS", "{not json")
+    data = _get(_ok())
+    assert data["highlights"] == []
+    assert data["discord_members"] == 32053
