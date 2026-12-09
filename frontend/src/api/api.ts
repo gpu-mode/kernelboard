@@ -247,11 +247,12 @@ export async function fetchLeaderBoard(id: string): Promise<LeaderboardDetail> {
   };
 }
 
-export function fetchCodes(
+export async function fetchCodes(
   leaderboardId: number | string,
   submissionIds: (number | string)[],
 ): Promise<CodesResponse> {
-  return requestData<CodesResponse>("fetch codes", "/api/codes", {
+  // A logged-out (or, before the deadline, non-admin) viewer gets `data: {}`: no results.
+  const data = await requestData<Partial<CodesResponse>>("fetch codes", "/api/codes", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -261,6 +262,7 @@ export function fetchCodes(
       submission_ids: submissionIds,
     }),
   });
+  return { results: data.results ?? [] };
 }
 
 export function fetchAllNews(): Promise<NewsPost[]> {

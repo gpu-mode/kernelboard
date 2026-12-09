@@ -1,21 +1,16 @@
-import react from '@vitejs/plugin-react'
 import fs from 'fs'
 import path from 'path'
 import { defineConfig, type Plugin, type Rollup, type UserConfig } from 'vite'
 
 type OutputChunk = Rollup.OutputChunk
 
-// Pages App.tsx lazy-loads that the boot script in index.html modulepreloads when they are the
-// landing route, so their chunks download alongside the entry instead of after it executes.
-// Each entry is a measured win (Lighthouse mobile, see /tmp/kb-chenguini/perf/results.json):
-// - home: keeps / at parity now that Home is out of the entry chunk.
-// - news: -270 ms LCP (its closure is ~4 kB gzip).
-// The leaderboard is deliberately absent: its closure (~105 kB gzip, mostly markdown) shares
-// bandwidth with the entry, which delayed the shell paint ~580 ms while content came no sooner.
-const LANDING_PAGES = {
-  home: 'src/pages/home/Home.tsx',
-  news: 'src/pages/news/News.tsx',
-} as const
+// Lazily imported page modules that the boot script in index.html modulepreloads when they
+// are the landing route, so their chunks download alongside the entry instead of after it runs.
+// Home is in the entry chunk (it is most visitors' landing page and small), so nothing is
+// listed yet. When a page becomes a lazy chunk (`import()` in app.ts), add it here only if a
+// measurement shows the landing win: on the React branch the leaderboard closure (~105 kB gzip,
+// mostly markdown) shared bandwidth with the entry and delayed the shell paint ~580 ms.
+const LANDING_PAGES: Record<string, string> = {}
 
 // Builds the boot script in index.html (`<script id="kb-boot">`) into an external file:
 // - fills its `/*ROUTE_CHUNKS*/ {}` placeholder with
@@ -91,7 +86,7 @@ function bootScript(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [react(), bootScript()],
+  plugins: [bootScript()],
   base: '/',
   test: {
     environment: 'jsdom',
@@ -111,8 +106,5 @@ export default defineConfig({
     assetsInlineLimit: (file) => (/\.(woff2?|ttf)$/.test(file) ? false : undefined),
     outDir: path.resolve(__dirname, '../kernelboard/static/app'),
     emptyOutDir: true,
-  },
-  resolve: {
-    dedupe: ['react', 'react-dom'],
   },
 } as UserConfig)
