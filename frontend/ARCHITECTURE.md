@@ -21,7 +21,8 @@ there, not its structure.
 | `src/dom.ts` | `h()`, `icon()`, `TextSlot`/`writeText`. |
 | `src/ui.ts` | Shared chunks: `loadingNode(seed)`, `errorAlertNode(status, message)`. |
 | `src/markdown/` | Lazy markdown (`marked` + Prism, heading ids, footnotes): `loadMarkdown()`, `markdownModule()`; with KaTeX (`math.ts`) for sources with math: `loadMarkdownFor(src)`, `markdownFor(src)`. |
-| `src/pages/home/` | The reference page. Copy its shape. |
+| `src/pages/competitions/` | The competitions grid (`/competitions`; `/home` redirects here), its grouping (`groups.ts`) and the CLI guide dialog. The reference page. Copy its shape. |
+| `src/pages/home/` | The home index at `/`: Learn, Compete, Build, Recently (`recently.ts`), "Now running" and "Your boards". |
 | `src/pages/news/`, `lectures/`, `live/`, `login/`, `workingGroups/`, `privacy/` | The other ported pages; `lectures/hackathons.ts` is the hand-edited events list. |
 | `src/pages/static.ts` | Error pages and the "not ported yet" placeholder (Leaderboard). |
 | `src/styles.css` | The one stylesheet: theme tokens on `html[data-theme]`, all classes. |
@@ -80,7 +81,8 @@ st.events // raw input since the last frame
 `parseUrl(URL): Route` is the only URL parser; `encode(Route): string` the only URL builder
 (`href`s too: `a.href = encode(route)`). Every route is fully encoded in its URL, so
 `history.state` only holds `{ scrollY }` (validated by `parseHistoryState`, since it can come
-from an older build). The first frame canonicalizes the URL (`/` -> `/home`, the old
+from an older build). The first frame canonicalizes the URL (the old grid URL `/home` -> `/competitions`, query and
+hash kept; the old
 `/leaderboard/:id/editor` -> `?tab=reference`) with `replaceState`.
 
 Same-origin `<a href>` clicks route in-app unless modified (meta/ctrl/shift/alt, non-left
@@ -135,13 +137,21 @@ export function renderNews(st: State, route: NewsIndexRoute, frame: Frame, fx: E
   const dom = (domCache ??= buildNewsDom());
   const slot = st.data.news;
   dom.status.style.display = slot.type === "error" ? "block" : "none"; // every branch sets it
-  // ... JIT rows keyed by post id (see placeRows in home.ts) ...
+  // ... JIT rows keyed by post id (see placeRows in competitions.ts) ...
   fx.title = "News | GPU MODE";
   return dom.root;
 }
 ```
 
 ### Per-page notes
+
+- **Home** (`/`): a typographic index that never fails as a whole. Its slots are the shared
+  `summaries` (the plain request, so it adopts the boot prefetch and the grid's data),
+  `community` (`/api/community`: Discord member count, YouTube lectures, Discord scheduled
+  events) and, signed in, `myBoards` (`/api/me/boards`, keyed by the user id). Each section
+  reads its source as pending/error/loaded and leaves its lines out or says so in one quiet
+  line. Recently is a pure merge (`recently.ts`) on the frame's wall clock; render wakes once a
+  minute so the "N days ago" labels follow. "How to submit" opens the grid's CLI dialog.
 
 - **Leaderboard**: `route.tab` is the tab (a tab click returns a replace nav, as the React
   page synced `?tab=`). The code sidebar and selected submission are `st.page` state; runs
@@ -173,7 +183,7 @@ export function renderNews(st: State, route: NewsIndexRoute, frame: Frame, fx: E
   full set of a node's dynamic props (`style.display = cond ? "block" : "none"`). JS fully owns
   any property it touches; CSS never sets a default that JS overrides. Swap classes only
   between classes that set the same properties (`.rank-gold` / `.rank-plain`).
-- **Pick a strategy per chunk** (home.ts has all three):
+- **Pick a strategy per chunk** (competitions.ts has all three):
   - permanent nodes projected every frame (sections, headers, the search field);
   - wipe + rebuild for tiny stateless chunks, keyed by what they show (`StatusDom`);
   - JIT create + evict for lists, keyed by id, moved only when out of place (re-appending a
@@ -194,8 +204,8 @@ export function renderNews(st: State, route: NewsIndexRoute, frame: Frame, fx: E
 prefetch (`window.__kbPrefetch`, started by index.html's boot script for `/api/me`,
 summaries, `/api/leaderboard/:id`, `/api/news`). Wrap every call in `settle()` so a failure is
 data, store it with the key check above, and call `scheduleRender()`. No promise chains
-across modules. A `loading` slot's `since` drives grace periods: home shows the spinner only
-after 200 ms (`fx.wakeAt = since + 200`). Home sends 401/404/500/network failures to the error
+across modules. A `loading` slot's `since` drives grace periods: the grid shows the spinner
+only after 200 ms (`fx.wakeAt = since + 200`). The grid sends 401/404/500/network failures to the error
 pages (as `useApi` did); keep that per page, deliberately.
 
 Heavy code loads lazily, like `markdown/lazyMarkdown.ts`: module-level `idle | loading |
@@ -220,7 +230,7 @@ Contrast: text >= 7:1, secondary text >= 4.5:1 on `--bg` and `--paper`.
 `vitest` + jsdom. Pure logic: plain unit tests. Pages: boot the real app with
 `bootApp(url, replies)` from `src/tests/harness.ts` (fresh modules, stubbed fetch), drive it
 with `click()`, `type()`, `history.back()`, then `await app.settle()` and assert on the DOM
-(`link()`, `heading()`, `visible()`). See `pages/home/home.test.ts` and `shell.test.ts`.
+(`link()`, `heading()`, `visible()`). See `pages/competitions/competitions.test.ts`, `pages/home/home.test.ts` and `shell.test.ts`.
 Stop the app in `afterEach`. Fake only `Date` (`vi.useFakeTimers({ toFake: ["Date"] })`).
 
 `npm run check` (strict tsc for app and config, type-aware oxlint, knip) must stay at 0
