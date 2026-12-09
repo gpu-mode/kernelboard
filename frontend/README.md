@@ -1,71 +1,13 @@
 # KernelBoard Frontend
-A react based frontend for the kernel board.
 
+Framework-free TypeScript (Vite build, vitest + jsdom tests). How it works and how to port a
+page: [ARCHITECTURE.md](./ARCHITECTURE.md).
 
-# Unit tests
-we use [vitest](https://vitest.dev/) to test our vite+react KernelBoard.
-
-To run ui unittests
-```
-cd frontend
-npm run test
-```
-
-## Example of unit test
-
-### assert test items
-Assume you have a toggle component that can be expanded by user click.
-`data-testid` is mainly used for testing, set test id for the toggle button and
- icon elements.
-```
-// ToggleShowMore.tsx
-export function ToggleShowMore() {
-  const [expanded, setExpanded] = useState(true);
-
-  return (
-    <Box sx={{ textAlign: "center", py: 1 }}>
-      <Typography
-        variant="body2"
-        sx={{ cursor: "pointer" }}
-        onClick={() => setExpanded((e) => !e)}
-        data-testid="codeblock-show-all-toggle"
-      >
-        {expanded ? "Hide" : "Show more"}
-        {expanded ? (
-          <ExpandLessIcon fontSize="small" data-testid="icon-less" />
-        ) : (
-          <ExpandMoreIcon fontSize="small" data-testid="icon-more" />
-        )}
-      </Typography>
-    </Box>
-  );
-}
-```
-
-Unit test to test the toggle behavior.
-```
-import { render, screen, fireEvent } from '@testing-library/react';
-import { ToggleShowMore } from './ToggleShowMore';
-
-describe('ToggleShowMore', () => {
-  it('toggles expanded state on click', () => {
-    render(<ToggleShowMore />);
-
-    const toggle = screen.getByTestId('codeblock-show-all-toggle');
-
-    // Initial state
-    expect(screen.getByText(/show more/i)).toBeInTheDocument();
-    expect(screen.getByTestId('icon-more')).toBeInTheDocument();
-
-    // Click to expand
-    fireEvent.click(toggle);
-    expect(screen.getByText(/hide/i)).toBeInTheDocument();
-    expect(screen.getByTestId('icon-less')).toBeInTheDocument();
-
-    // Click to collapse again
-    fireEvent.click(toggle);
-    expect(screen.getByText(/show more/i)).toBeInTheDocument();
-    expect(screen.getByTestId('icon-more')).toBeInTheDocument();
-  });
-});
+```bash
+npm install
+KERNELBOARD_API=http://127.0.0.1:5001 npm run dev   # Vite dev server, /api proxied to Flask
+npm test -- --run                                  # unit + page tests
+npm run check                                      # strict tsc, type-aware oxlint, knip: 0 findings
+npm run lint                                       # oxlint only (CI step)
+npm run build                                      # -> ../kernelboard/static/app, served by Flask
 ```

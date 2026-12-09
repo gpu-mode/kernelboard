@@ -6,26 +6,35 @@
 
 ## Hackathons Maintenance
 
-The hackathons displayed on the `/lectures` page are defined in:
+The in-person events and kernel competitions (hackathons) displayed under "Hackathons & competitions" on the `/lectures` page (also served at `/events`) are defined in:
 ```
-frontend/src/pages/lectures/Lectures.tsx
+frontend/src/pages/lectures/hackathons.ts
 ```
 
-Look for the `hackathons` array around line 87. To add a hackathon:
+It has two arrays: `inPersonEvents` (one-day events) and `kernelCompetitions` (multi-day). To add a hackathon, append an entry to the matching array:
 
 ```typescript
+// kernelCompetitions: a multi-day competition
 {
   title: "Hackathon Name",
-  type: "digital",           // or "in-person"
-  startDate: "2025-11-03",   // YYYY-MM-DD format
-  endDate: "2026-02-20",
-  location: "Online",        // or city name for in-person
+  startDate: "2025-11-03",   // YYYY-MM-DD, a local day
+  endDate: "2026-02-20",     // optional: omit for an open-ended one ("Open now")
+  location: "Online",
   lumaUrl: "https://lu.ma/xxxxx",
   description: "Optional description",
-}
+},
+
+// inPersonEvents: a one-day event
+{
+  title: "Event Name",
+  date: "2026-03-14",        // YYYY-MM-DD, a local day
+  location: "San Francisco, CA",
+  lumaUrl: "https://lu.ma/xxxxx",
+  description: "Optional description",
+},
 ```
 
-**Only ongoing hackathons are displayed.** Past and future hackathons are automatically hidden based on the current date. No cleanup needed - just add new hackathons when they start.
+**Past entries hide themselves.** An event stays listed through the end of its last local day (`date`, or `endDate` for a competition), so no cleanup is needed. In-person events show a "Today" chip on their day and "Upcoming" before it; competitions show "Ongoing" between `startDate` and `endDate`, "Upcoming" before. Both arrays render as one list sorted by start date; the order within the file doesn't matter. A `lumaUrl` that is a site path (e.g. `/news/<slug>`) opens in place, anything else in a new tab.
 
 ## Lectures
 
@@ -71,5 +80,5 @@ CI enforces linting for both Python and the frontend. PRs will fail if either li
 ## Project Structure
 
 - `kernelboard/` - Flask backend
-- `frontend/` - React frontend (Vite + TypeScript + MUI)
+- `frontend/` - framework-free TypeScript frontend (Vite); see `frontend/ARCHITECTURE.md`
 - `kernelboard/api/events.py` - Discord events API integration
