@@ -113,11 +113,22 @@ def create_app(test_config=None):
 
     login_manager.init_app(app)
 
+    # Google Analytics (GA4) hosts per Google's CSP guidance: gtag.js from googletagmanager,
+    # hits to google-analytics / analytics.google.com. Its config lives in
+    # frontend/public/analytics.js so scripts stay file-only (no 'unsafe-inline').
+    ga_script = "https://www.googletagmanager.com"
+    # www.google.com/g/collect: the property's Google Signals duplicate of each hit.
+    ga_hits = (
+        "https://*.google-analytics.com https://*.analytics.google.com "
+        "https://*.googletagmanager.com https://www.google.com"
+    )
     csp = {
         "default-src": ["'self'"],
-        "script-src": "'self' https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js",
-        "style-src": ["'self'", "'unsafe-inline'"],  # new ui needs inline styles ,
-        "img-src": "'self' data: blob: https://cdn.jsdelivr.net https://*.jsdelivr.net https://cdn.discordapp.com https://media.discordapp.net",
+        "script-src": f"'self' {ga_script}",
+        "connect-src": f"'self' {ga_hits}",
+        "style-src": ["'self'", "'unsafe-inline'"],  # the frontend sets inline styles
+        "img-src": "'self' data: blob: https://cdn.jsdelivr.net https://*.jsdelivr.net "
+        f"https://cdn.discordapp.com https://media.discordapp.net {ga_hits}",
         "font-src": ["'self'"],
     }
 

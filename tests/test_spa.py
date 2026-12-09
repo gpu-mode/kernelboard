@@ -66,3 +66,29 @@ def test_crawler_gets_news_post_og_tags(client):
     title = "New competition problem: Triangle Multiplicative Update | GPU MODE"
     assert f"<title>{title}</title>" in html
     assert '<meta property="og:url" content="https://gpumode.com/news/triangle-multiplication" />' in html
+
+
+def _csp(client) -> dict[str, list[str]]:
+    header = client.get("/").headers["Content-Security-Policy"]
+    directives = {}
+    for part in header.split(";"):
+        name, *values = part.split()
+        directives[name] = values
+    return directives
+
+
+def test_csp_lets_google_analytics_run_without_inline_scripts(client):
+    csp = _csp(client)
+    # gtag.js loads from googletagmanager; its config is a same-origin file.
+    assert csp["script-src"] == ["'self'", "https://www.googletagmanager.com"]
+    assert "'unsafe-inline'" not in csp["script-src"]
+    # Hits go to google-analytics / analytics.google.com (fetch, beacon or pixel).
+    for host in ("https://*.google-analytics.com", "https://*.analytics.google.com", "https://www.google.com"):
+        assert host in csp["connect-src"]
+        assert host in csp["img-src"]
+
+
+def test_index_loads_the_analytics_config_as_a_file(client):
+    html = client.get("/").get_data(as_text=True)
+    assert 'src="/analytics.js"' in html
+    assert "gtag(" not in html  # no inline GA code for the CSP to refuse
