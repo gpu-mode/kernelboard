@@ -1,5 +1,5 @@
-import type { CustomTrendResponse, FastestTrendResponse, UserTrendResponse } from "../../../api/api";
-import { elementAt } from "../../../lib/utils/array";
+import type { CustomTrendResponse, FastestTrendResponse, UserTrendResponse } from "../../api/api";
+import { elementAt } from "../../lib/utils/array";
 import type { NavigationItem, SelectedSubmission } from "./submissionTypes";
 
 export const CUSTOM_ENTRY_PREFIX = "KernelAgent";

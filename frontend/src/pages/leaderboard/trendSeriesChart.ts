@@ -4,8 +4,8 @@ import type {
   LineSeriesOption,
   TooltipComponentFormatterCallbackParams,
 } from "echarts";
-import { formatMicrosecondsNum } from "../../../lib/utils/ranking";
-import { elementAt } from "../../../lib/utils/array";
+import { formatMicrosecondsNum } from "../../lib/utils/ranking";
+import { elementAt } from "../../lib/utils/array";
 import { formatTrendTooltip } from "./formatTrendTooltip";
 import {
   pointRecord,
@@ -261,4 +261,28 @@ export function parseDataZoomEvent(event: unknown): ZoomEventItem[] {
     }
   }
   return items;
+}
+
+// ECharts boundary: its documented legendselectchanged payload carries every legend item's
+// shown flag under `selected`.
+export function parseLegendSelectEvent(event: unknown): LegendSelection | null {
+  if (!isObject(event)) return null;
+  const selected: unknown = Reflect.get(event, "selected");
+  if (!isObject(selected)) return null;
+  const legend: LegendSelection = {};
+  for (const [name, shown] of Object.entries(selected)) {
+    if (typeof shown === "boolean") legend[name] = shown;
+  }
+  return legend;
+}
+
+export type ChartClick = { seriesIndex: number; dataIndex: number };
+
+// ECharts boundary: its documented click payload. Only clicks on a series' point count.
+export function parseClickEvent(event: unknown): ChartClick | null {
+  if (!isObject(event) || Reflect.get(event, "componentType") !== "series") return null;
+  const seriesIndex: unknown = Reflect.get(event, "seriesIndex");
+  const dataIndex: unknown = Reflect.get(event, "dataIndex");
+  if (typeof seriesIndex !== "number" || typeof dataIndex !== "number") return null;
+  return { seriesIndex, dataIndex };
 }

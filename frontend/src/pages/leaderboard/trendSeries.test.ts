@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { elementAt } from "../../../lib/utils/array";
+import { elementAt } from "../../lib/utils/array";
 import {
   FASTEST_TREND_LABEL,
   NO_ZOOM,

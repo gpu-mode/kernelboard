@@ -6,7 +6,7 @@ import {
   ToolboxComponent, TooltipComponent,
 } from "echarts/components";
 import { SVGRenderer } from "echarts/renderers";
-import { elementAt } from "../../../lib/utils/array";
+import { elementAt } from "../../lib/utils/array";
 import {
   NO_ZOOM,
   applyZoomEvent,
@@ -22,7 +22,9 @@ import {
   X_INSIDE_ZOOM_ID,
   Y_INSIDE_ZOOM_ID,
   buildTrendChartOption,
+  parseClickEvent,
   parseDataZoomEvent,
+  parseLegendSelectEvent,
 } from "./trendSeriesChart";
 
 // ECharts is the oracle here: our percent→value zoom conversion must land exactly where
@@ -180,4 +182,14 @@ test("lines drawn together never share a color, and fastest stays gold", () => {
   expect(userColors).toHaveLength(9);
   expect(new Set(userColors).size).toBe(9);
   expect(fastestColor).toBe("#FFD700");
+});
+
+test("parses legendselectchanged and series click payloads; ignores anything else", () => {
+  expect(parseLegendSelectEvent({ name: "a", selected: { a: false, b: true, junk: 1 } })).toEqual({ a: false, b: true });
+  expect(parseLegendSelectEvent({ name: "a" })).toBeNull();
+  expect(parseLegendSelectEvent(undefined)).toBeNull();
+  expect(parseClickEvent({ componentType: "series", seriesIndex: 2, dataIndex: 7 })).toEqual({ seriesIndex: 2, dataIndex: 7 });
+  expect(parseClickEvent({ componentType: "legend", seriesIndex: 2, dataIndex: 7 })).toBeNull();
+  expect(parseClickEvent({ componentType: "series", seriesIndex: 2 })).toBeNull();
+  expect(parseClickEvent("click")).toBeNull();
 });

@@ -1,4 +1,4 @@
-import { formatMicroseconds } from "../../../lib/utils/ranking";
+import { formatMicroseconds } from "../../lib/utils/ranking";
 
 function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, (character) => {

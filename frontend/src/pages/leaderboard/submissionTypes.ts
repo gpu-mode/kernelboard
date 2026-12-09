@@ -6,7 +6,8 @@ export type NavigationItem = {
   userName: string;
   fileName: string;
   timestamp: number;
-  score: number;
+  // Absent when the submission has no score (a history entry without a scored leaderboard run).
+  score?: number;
   originalTimestamp?: number;
   // Set when fastest-ness belongs to the item (rank 1 of a ranking list).
   // Absent when it belongs to the whole list (the chart's fastest series); then
