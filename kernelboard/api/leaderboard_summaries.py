@@ -336,21 +336,22 @@ def _get_leaderboard_metadata_query():
     """
 
 
-def _get_query_for_ids():
+def ranked_users_ctes(ids: str) -> str:
     """
-    Get top_users for specific leaderboard IDs only.
-    Returns (leaderboard_id, top_users_json) pairs.
-
-    Usage: cur.execute(_get_query_for_ids(), (tuple(leaderboard_ids),) * 2)
+    The ranking CTE chain, for the leaderboards in `ids` (an SQL expression for an
+    `IN` list: a `%s` tuple parameter or a subquery). Ends with `ranked_users`:
+    each user's best public score on each leaderboard's priority GPU, and their
+    RANK() there. Hacked submissions and runs whose secret leaderboard run did not
+    pass are excluded, as on the leaderboard page. Shared by the summaries'
+    top three and /api/me/boards.
     """
     return """
-        WITH
         priority_gpu AS (
             SELECT DISTINCT ON (leaderboard_id)
                 leaderboard_id,
                 gpu_type
             FROM leaderboard.gpu_type
-            WHERE leaderboard_id IN %s
+            WHERE leaderboard_id IN {ids}
             ORDER BY leaderboard_id,
                 CASE gpu_type
                     WHEN 'B200' THEN 1
@@ -370,7 +371,7 @@ def _get_query_for_ids():
                    p.gpu_type
             FROM leaderboard.submission s
             JOIN priority_gpu p ON p.leaderboard_id = s.leaderboard_id
-            WHERE s.leaderboard_id IN %s
+            WHERE s.leaderboard_id IN {ids}
                 AND s.status <> 'hacked'
                 AND NOT EXISTS (
                     SELECT 1
@@ -439,7 +440,18 @@ def _get_query_for_ids():
                     ORDER BY score ASC
                 ) AS user_rank
             FROM personal_best_runs
-        ),
+        )
+    """.format(ids=ids)
+
+
+def _get_query_for_ids():
+    """
+    Get top_users for specific leaderboard IDs only.
+    Returns (leaderboard_id, top_users_json) pairs.
+
+    Usage: cur.execute(_get_query_for_ids(), (tuple(leaderboard_ids),) * 2)
+    """
+    return "WITH" + ranked_users_ctes("%s") + """,
         top_users_agg AS (
             SELECT
                 leaderboard_id,
