@@ -29,13 +29,12 @@ afterEach(() => {
 });
 
 describe("login", () => {
-  it("links every provider to its OAuth endpoint, returning home by default", async () => {
+  it("links only Discord to its OAuth endpoint, returning home by default", async () => {
     await boot("/login");
-    for (const provider of ["discord", "google", "github"]) {
-      const a = link(new RegExp(`continue with ${provider}`, "i"));
-      // returnTo is URL-encoded so paths with ?/& survive.
-      expect(a).toHaveAttribute("href", `/api/auth/${provider}?next=%2F`);
-    }
+    expect(visible(".login-provider")).toHaveLength(1);
+    const a = link(/continue with discord/i);
+    // returnTo is URL-encoded so paths with ?/& survive.
+    expect(a).toHaveAttribute("href", "/api/auth/discord?next=%2F");
     expect(nextOf(/continue with discord/i)).toBe("/");
   });
 
@@ -44,7 +43,6 @@ describe("login", () => {
       app?.stop();
       await boot(`/login?returnTo=${encodeURIComponent(returnTo)}`);
       expect(nextOf(/continue with discord/i)).toBe(returnTo);
-      expect(nextOf(/continue with github/i)).toBe(returnTo);
     }
   });
 
@@ -52,7 +50,7 @@ describe("login", () => {
     for (const returnTo of ["https://evil.com", "//evil.com/x", "evil", "/\\evil.com", "/\\/evil.com", "/\t/evil.com", "/\t\\evil.com", "/\n/evil.com"]) {
       app?.stop();
       await boot(`/login?returnTo=${encodeURIComponent(returnTo)}`);
-      expect(nextOf(/continue with google/i)).toBe("/");
+      expect(nextOf(/continue with discord/i)).toBe("/");
     }
   });
 

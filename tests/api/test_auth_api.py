@@ -3,6 +3,7 @@ from urllib.parse import parse_qs, urlparse
 
 import pytest
 
+from kernelboard import create_app
 from kernelboard.api.auth import _safe_next_url
 
 
@@ -14,9 +15,9 @@ def test_login(client):
 def test_auth_discord(client):
     response = client.get("/api/auth/discord")
     assert response.status_code == 302
-    assert "https://discord.com/oauth2/authorize" in response.headers.get(
-        "Location"
-    )
+    location = response.headers.get("Location")
+    assert "https://discord.com/oauth2/authorize" in location
+    assert parse_qs(urlparse(location).query)["client_id"] == ["test-client-id"]
 
 
 def test_auth_already_logged_in(client):
@@ -28,9 +29,55 @@ def test_auth_already_logged_in(client):
     assert response.headers.get("Location") == "/"
 
 
-def test_auth_unknown_provider(client):
-    response = client.get("/api/auth/unknown_provider")
+@pytest.mark.parametrize("provider", ["unknown_provider", "google", "github"])
+def test_auth_unknown_provider(client, provider):
+    response = client.get(f"/api/auth/{provider}")
+    assert response.status_code == 302
     assert response.headers.get("Location") == "/404"
+
+
+@pytest.mark.parametrize(
+    "env_overrides",
+    [
+        {"DISCORD_CLIENT_ID": None, "DISCORD_CLIENT_SECRET": None},
+        {"DISCORD_CLIENT_ID": None},
+        {"DISCORD_CLIENT_ID": ""},
+        {"DISCORD_CLIENT_ID": "   "},
+        {"DISCORD_CLIENT_SECRET": None},
+        {"DISCORD_CLIENT_SECRET": ""},
+        {"DISCORD_CLIENT_SECRET": "   "},
+    ],
+)
+def test_missing_credentials_fails_cleanly_through_create_app(
+    app, monkeypatch, env_overrides
+):
+    for var, value in env_overrides.items():
+        if value is None:
+            monkeypatch.delenv(var, raising=False)
+        else:
+            monkeypatch.setenv(var, value)
+
+    unconfigured_client = create_app(
+        {"TESTING": True, "TALISMAN_FORCE_HTTPS": False}
+    ).test_client()
+
+    auth_response = unconfigured_client.get("/api/auth/discord")
+    assert auth_response.status_code == 302
+    assert_redirect_with_error(
+        auth_response,
+        "provider_not_configured",
+        "Login provider is not configured",
+    )
+
+    callback_response = unconfigured_client.get(
+        "/api/auth/discord/callback?state=123&code=456"
+    )
+    assert callback_response.status_code == 302
+    assert_redirect_with_error(
+        callback_response,
+        "provider_not_configured",
+        "Login provider is not configured",
+    )
 
 
 def test_callback_already_logged_in(client):
@@ -42,8 +89,9 @@ def test_callback_already_logged_in(client):
     assert response.headers.get("Location") == "/"
 
 
-def test_callback_unknown_provider(client):
-    response = client.get("/api/auth/unknown_provider/callback")
+@pytest.mark.parametrize("provider", ["unknown_provider", "google", "github"])
+def test_callback_unknown_provider(client, provider):
+    response = client.get(f"/api/auth/{provider}/callback")
     location = response.headers.get("Location")
     assert "/login?error=invalid_provider" in location
 
