@@ -89,28 +89,6 @@ def providers():
             },
             "scopes": ["identify"],
         },
-        "google": {
-            "client_id": os.getenv("GOOGLE_CLIENT_ID"),
-            "client_secret": os.getenv("GOOGLE_CLIENT_SECRET"),
-            "authorize_url": "https://accounts.google.com/o/oauth2/v2/auth",
-            "token_url": "https://oauth2.googleapis.com/token",
-            "userinfo": {
-                "url": "https://www.googleapis.com/oauth2/v2/userinfo",
-                "identity": lambda json: json["id"],
-            },
-            "scopes": ["openid", "email", "profile"],
-        },
-        "github": {
-            "client_id": os.getenv("GITHUB_CLIENT_ID"),
-            "client_secret": os.getenv("GITHUB_CLIENT_SECRET"),
-            "authorize_url": "https://github.com/login/oauth/authorize",
-            "token_url": "https://github.com/login/oauth/access_token",
-            "userinfo": {
-                "url": "https://api.github.com/user",
-                "identity": lambda json: str(json["id"]),
-            },
-            "scopes": ["read:user"],
-        },
     }
 
 
@@ -130,37 +108,11 @@ def _discord_avatar_url(uid: str, avatar_hash: str | None) -> str | None:
     return f"https://cdn.discordapp.com/avatars/{uid}/{avatar_hash}.{ext}"
 
 
-def _google_avatar_url(picture_url: str | None) -> str | None:
-    """
-    Return Google's picture URL directly (already a full URL).
-    """
-    return picture_url if picture_url else None
-
-
-def _get_username_from_provider(provider: str, data: dict) -> str:
-    """
-    Extract username from provider-specific user data.
-    """
-    if provider == "discord":
-        return data.get("global_name") or data.get("username") or "unknown"
-    elif provider == "google":
-        return data.get("name") or data.get("email", "").split("@")[0] or "unknown"
-    elif provider == "github":
-        return data.get("name") or data.get("login") or "unknown"
-    return "unknown"
-
-
-def _get_avatar_url_from_provider(provider: str, identity: str, data: dict) -> str | None:
-    """
-    Extract avatar URL from provider-specific user data.
-    """
-    if provider == "discord":
-        return _discord_avatar_url(identity, data.get("avatar"))
-    elif provider == "google":
-        return _google_avatar_url(data.get("picture"))
-    elif provider == "github":
-        return data.get("avatar_url")
-    return None
+def _has_credentials(provider_data: dict) -> bool:
+    return bool(
+        (provider_data.get("client_id") or "").strip()
+        and (provider_data.get("client_secret") or "").strip()
+    )
 
 
 # ----- Routes -----
@@ -179,6 +131,12 @@ def auth(provider: str):
     provider_data = app.config["OAUTH2_PROVIDERS"].get(provider)
     if not provider_data:
         return redirect("/404")
+
+    if not _has_credentials(provider_data):
+        app.logger.error("OAuth provider %s is missing client credentials", provider)
+        return redirect_with_error(
+            "provider_not_configured", "Login provider is not configured"
+        )
 
     # Save CSRF state (and optional next) in session
     state = secrets.token_urlsafe(16)
@@ -216,6 +174,12 @@ def callback(provider: str):
     provider_data = app.config["OAUTH2_PROVIDERS"].get(provider)
     if not provider_data:
         return redirect("/login?error=invalid_provider")
+
+    if not _has_credentials(provider_data):
+        app.logger.error("OAuth provider %s is missing client credentials", provider)
+        return redirect_with_error(
+            "provider_not_configured", "Login provider is not configured"
+        )
 
     # Handle provider error short-circuit
     if any(k in _ALLOWED_ERROR_KEYS for k in request.args):
@@ -312,11 +276,11 @@ def callback(provider: str):
 
     data = me_res.json() or {}
     identity = provider_data["userinfo"]["identity"](data)
-    username = _get_username_from_provider(provider, data)
+    username = data.get("global_name") or data.get("username") or "unknown"
 
     # 4) Stash display-only info (safe for SPA header)
     session["display_name"] = username
-    session["avatar_url"] = _get_avatar_url_from_provider(provider, identity, data)
+    session["avatar_url"] = _discord_avatar_url(identity, data.get("avatar"))
 
     # ensure user exists and has web_auth_id
     # if not, update the user with the new token

@@ -126,6 +126,8 @@ def app(template_db, redis_url, monkeypatch):
     redis.from_url(redis_url).flushdb()
     monkeypatch.setenv("DATABASE_URL", _with_database(server_url, database))
     monkeypatch.setenv("REDIS_URL", redis_url)
+    monkeypatch.setenv("DISCORD_CLIENT_ID", "test-client-id")
+    monkeypatch.setenv("DISCORD_CLIENT_SECRET", "test-client-secret")
 
     yield create_app({"TESTING": True, "TALISMAN_FORCE_HTTPS": False})
 

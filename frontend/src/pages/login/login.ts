@@ -1,6 +1,6 @@
-// Login (/login?returnTo=&error=&message=): one link per OAuth provider, each carrying the
-// same-origin returnTo as `next` (route.ts parses returnTo; a signed-in visitor never gets here,
-// sanitize redirects them to it). An OAuth error from the callback shows as a dismissible alert.
+// Login (/login?returnTo=&error=&message=): Discord OAuth link carrying the same-origin returnTo
+// as `next` (route.ts parses returnTo; a signed-in visitor never gets here, sanitize redirects
+// them to it). An OAuth error from the callback shows as a dismissible alert.
 import { h, icon } from "../../dom";
 import { encode, type LoginError, type Route } from "../../route";
 import type { Effects, Frame, FrameEvents, PageState } from "../../state";
@@ -21,11 +21,12 @@ export function initialLoginPage(): LoginPage {
 // As the React AlertBar (a Snackbar): it hides itself after this long.
 const NOTICE_MS = 4000;
 
-const PROVIDERS = [
-  { id: "discord", label: "Continue with Discord", alt: "Discord", src: "https://cdn.jsdelivr.net/gh/simple-icons/simple-icons/icons/discord.svg" },
-  { id: "google", label: "Continue with Google", alt: "Google", src: "https://cdn.jsdelivr.net/gh/simple-icons/simple-icons/icons/google.svg" },
-  { id: "github", label: "Continue with GitHub", alt: "GitHub", src: "https://cdn.jsdelivr.net/gh/simple-icons/simple-icons/icons/github.svg" },
-] as const;
+const DISCORD_PROVIDER = {
+  id: "discord",
+  label: "Continue with Discord",
+  alt: "Discord",
+  src: "https://cdn.jsdelivr.net/gh/simple-icons/simple-icons/icons/discord.svg",
+} as const;
 
 function sameError(a: LoginError, b: LoginError): boolean {
   return a.code === b.code && a.message === b.message;
@@ -41,7 +42,7 @@ function errorText(error: LoginError): string {
 
 type LoginDom = {
   root: HTMLDivElement; // cache lifetime: app (built on the first login frame)
-  providers: { a: HTMLAnchorElement; id: string }[];
+  discord: HTMLAnchorElement;
   notice: HTMLDivElement; // the error alert, rebuilt when the error it shows changes
   noticeShown: LoginError | null;
   noticeClose: HTMLButtonElement; // cache lifetime: same as noticeShown
@@ -56,24 +57,20 @@ function buildLoginDom(): LoginDom {
   const header = h("div", "login-header");
   header.append(h("h1", "login-title", "Welcome"), h("p", "login-subtitle", "Sign in to continue"));
   const stack = h("div", "login-providers");
-  const providers: LoginDom["providers"] = [];
-  for (const provider of PROVIDERS) {
-    const a = h("a", "button button-outlined button-small login-provider");
-    const glyph = h("img", "login-provider-icon");
-    glyph.src = provider.src;
-    glyph.alt = provider.alt;
-    glyph.width = 18;
-    glyph.height = 18;
-    a.append(glyph, provider.label);
-    stack.append(a);
-    providers.push({ a, id: provider.id });
-  }
+  const discord = h("a", "button button-outlined button-small login-provider");
+  const glyph = h("img", "login-provider-icon");
+  glyph.src = DISCORD_PROVIDER.src;
+  glyph.alt = DISCORD_PROVIDER.alt;
+  glyph.width = 18;
+  glyph.height = 18;
+  discord.append(glyph, DISCORD_PROVIDER.label);
+  stack.append(discord);
   card.append(header, stack);
   backdrop.append(card);
   const notice = h("div", "notice notice-error");
   notice.setAttribute("role", "status");
   root.append(backdrop, notice);
-  return { root, providers, notice, noticeShown: null, noticeClose: h("button") };
+  return { root, discord, notice, noticeShown: null, noticeClose: h("button") };
 }
 
 function loginDom(): LoginDom {
@@ -131,7 +128,7 @@ export function renderLogin(page: LoginPage, route: LoginRoute, frame: Frame, fx
 
   const dom = loginDom();
   const next = encodeURIComponent(encode(route.returnTo));
-  for (const provider of dom.providers) provider.a.setAttribute("href", `/api/auth/${provider.id}?next=${next}`);
+  dom.discord.setAttribute("href", `/api/auth/${DISCORD_PROVIDER.id}?next=${next}`);
   if (showNotice && (dom.noticeShown === null || !sameError(dom.noticeShown, error))) buildNotice(dom, error);
   dom.notice.style.display = showNotice ? "flex" : "none";
   if (showNotice) fx.wakeAt = Math.min(fx.wakeAt, notice.until);
