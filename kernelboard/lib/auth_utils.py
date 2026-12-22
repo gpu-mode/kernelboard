@@ -115,7 +115,6 @@ def get_whitelist(leaderboard_id: str = "") -> set[tuple[str, str]]:
         ("discord", "557943190045327360"): "Snektron",
         ("discord", "1394757548833509408"): "Emre",
         ("discord", "268205958637944832"): "az",
-        ("github", "17482230"): "rohan-anil",
     }
 
     whitelist = GPU_TEAM_ADMINS.keys()
