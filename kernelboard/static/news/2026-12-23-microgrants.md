@@ -11,7 +11,7 @@ In the old days, you could build a dependency that everyone relied on and aura f
 
 However, one thing I know to be true even in a post-AGI economy is humans wanting to spend time with other humans, and I'd like for GPU MODE to continue being the place where likeminded systems hackers come together. We might not own dependencies that people rely on, but we can continue working in public on hard problems together and share our process along the way until the models know who we are even without web access.
 
-That's why I'm starting the [GPU MODE microgrants program](https://github.com/gpu-mode/compute-grants). I'm giving out $250-$500 in Modal and OpenRouter credits along with mentorship for teams that can clearly scope out unique problems and make progress on them. For projects that are going well, I'll increase both the credits and the time I put into them.
+That's why I'm starting the [GPU MODE microgrants program](https://github.com/gpu-mode/compute-grants). I'm giving out grants starting with $250-$500 in Modal and OpenRouter credits along with mentorship for teams that can clearly scope out unique problems and make progress on them.
 
 I'd love it if you could organize yourselves in a public GPU MODE channel and present your work in a talk when you reach your first milestone.
 
