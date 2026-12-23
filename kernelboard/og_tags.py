@@ -5,6 +5,7 @@ so we need to inject the right meta tags server-side.
 """
 
 import re
+from html import escape
 
 from flask import request
 
@@ -23,8 +24,21 @@ SOCIAL_CRAWLERS = [
     "Embedly",
 ]
 
-BASE_URL = "https://gpumode.com"
+BASE_URL = "https://www.gpumode.com"
 DEFAULT_IMAGE = f"{BASE_URL}/og-image.png"
+
+
+def _markdown_to_preview(markdown: str, max_len: int = 150) -> str:
+    """Convert leading markdown into a single-line plain-text preview."""
+    text = re.sub(r"!\[([^\]]*)\]\([^)]*\)", r"\1", markdown)
+    text = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", text)
+    text = re.sub(r"^\s*(?:#+\s*|>\s*|[-*]\s+)", "", text, flags=re.MULTILINE)
+    text = re.sub(r"\*\*|__|[*`]", "", text)
+    text = re.sub(r"(?<!\w)_+|_+(?!\w)", "", text)
+    text = " ".join(text.split())
+    if len(text) > max_len:
+        return text[:max_len].rstrip() + "..."
+    return text
 
 
 def is_social_crawler() -> bool:
@@ -102,11 +116,7 @@ def get_og_tags_for_path(path: str, get_leaderboard_name=None, get_news_item=Non
                 news_item = get_news_item(slug)
                 if news_item:
                     og["title"] = f"{news_item.get('title', 'News')} | GPU MODE"
-                    # Get first ~150 chars of markdown content
-                    markdown = news_item.get("markdown", "")
-                    preview = markdown[:150].strip()
-                    if len(markdown) > 150:
-                        preview += "..."
+                    preview = _markdown_to_preview(news_item.get("markdown", ""))
                     og["description"] = preview or "Latest news from GPU MODE."
                     og["url"] = f"{BASE_URL}/news/{slug}"
                     return og
@@ -151,34 +161,39 @@ def inject_og_tags(html: str, og: dict) -> str:
     Returns:
         Modified HTML with updated meta tags
     """
+    title = escape(og["title"], quote=True)
+    description = escape(og["description"], quote=True)
+    url = escape(og["url"], quote=True)
+    image = escape(og["image"], quote=True)
+
     # Build the meta tags block
-    og_block = f'''<meta name="description" content="{og['description']}" />
+    og_block = f'''<meta name="description" content="{description}" />
 
     <!-- Open Graph / Facebook -->
     <meta property="og:type" content="website" />
-    <meta property="og:url" content="{og['url']}" />
-    <meta property="og:title" content="{og['title']}" />
-    <meta property="og:description" content="{og['description']}" />
-    <meta property="og:image" content="{og['image']}" />
+    <meta property="og:url" content="{url}" />
+    <meta property="og:title" content="{title}" />
+    <meta property="og:description" content="{description}" />
+    <meta property="og:image" content="{image}" />
 
     <!-- Twitter -->
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:url" content="{og['url']}" />
-    <meta name="twitter:title" content="{og['title']}" />
-    <meta name="twitter:description" content="{og['description']}" />
-    <meta name="twitter:image" content="{og['image']}" />'''
+    <meta name="twitter:url" content="{url}" />
+    <meta name="twitter:title" content="{title}" />
+    <meta name="twitter:description" content="{description}" />
+    <meta name="twitter:image" content="{image}" />'''
 
     # Replace existing OG block (from description to twitter:image)
     pattern = r'<meta name="description".*?<meta name="twitter:image"[^>]*/>'
 
     if re.search(pattern, html, re.DOTALL):
-        html = re.sub(pattern, og_block, html, flags=re.DOTALL)
+        html = re.sub(pattern, lambda _: og_block, html, flags=re.DOTALL)
 
     # Also update the <title> tag
     html = re.sub(
-        r'<title>[^<]*</title>',
-        f'<title>{og["title"]}</title>',
-        html
+        r"<title>[^<]*</title>",
+        lambda _: f"<title>{title}</title>",
+        html,
     )
 
     return html

@@ -206,7 +206,7 @@ def create_app(test_config=None):
                             if frontmatter.get("id") == slug:
                                 return {
                                     "title": frontmatter.get("title", ""),
-                                    "markdown": parts[2].strip()[:200]
+                                    "markdown": parts[2].strip(),
                                 }
         except Exception:
             pass
