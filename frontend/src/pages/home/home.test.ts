@@ -219,11 +219,14 @@ describe("home", () => {
     expect(document.querySelector("main")).not.toHaveTextContent("Now running");
   });
 
-  it("names the active working groups inline", async () => {
+  it("invites starting a new working group via the microgrant program when none are active", async () => {
     await boot();
     const build = sectionBody("Build");
-    expect(build).toHaveTextContent(/^Open-source projects built in the open on our channels\. Bring a project, or join one\.Project Popcorn, Robotics VLA, Factorio Learning Environment/);
-    expect(link("Project Popcorn")).toHaveAttribute("href", "https://gpu-mode.github.io/popcorn/");
+    expect(build).toHaveTextContent(
+      /^Open-source projects built in the open on our channels\. Bring a project, or join one\.Start a new working group with the GPU MODE Microgrant Program/,
+    );
+    expect(linkIn(build, "GPU MODE Microgrant Program")).toHaveAttribute("href", "/news/microgrants");
+    expect(linkIn(build, "Apply here")).toHaveAttribute("href", "https://forms.gle/dQt16GnvxEzN21pG7");
     expect(link("All working groups")).toHaveAttribute("href", "/working-groups");
   });
 

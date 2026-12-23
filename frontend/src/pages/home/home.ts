@@ -18,7 +18,7 @@ import { loadSummaries, summariesKey } from "../competitions/competitions";
 import { closeFirstSubmission, firstSubmissionCloseRequested, renderFirstSubmission } from "../competitions/firstSubmission";
 import { competitionClosed, groupLeaderboards, splitSections, type CompetitionGroup } from "../competitions/groups";
 import { COMMUNITY_KEY, hackathons, loadCommunity, type Hackathon } from "../lectures/lectures";
-import { activeProjects } from "../workingGroups/workingGroups";
+import { activeProjects, MICROGRANTS_FORM_URL, MICROGRANTS_NEWS_PATH } from "../workingGroups/workingGroups";
 import { recentItems, recentKey, type RecentItem } from "./recently";
 
 type HomePage = Extract<PageState, { type: "home" }>;
@@ -277,12 +277,22 @@ function buildHomeDom(): HomeDom {
 
   const build = section("Build", "Working groups");
   const groups = h("p", "home-inline");
-  for (let i = 0; i < activeProjects.length; i++) {
-    const project = activeProjects[i]!;
-    if (i > 0) groups.append(", ");
-    groups.append(project.link === undefined ? h("span", "home-strong", project.name) : externalLink("", project.name, project.link));
+  if (activeProjects.length > 0) {
+    for (let i = 0; i < activeProjects.length; i++) {
+      const project = activeProjects[i]!;
+      if (i > 0) groups.append(", ");
+      groups.append(project.link === undefined ? h("span", "home-strong", project.name) : externalLink("", project.name, project.link));
+    }
+    groups.append(".");
+  } else {
+    groups.append(
+      "Start a new working group with the ",
+      link("GPU MODE Microgrant Program", MICROGRANTS_NEWS_PATH),
+      ": grants starting with $250-$500 in Modal and OpenRouter credits plus mentorship. ",
+      externalLink("", "Apply here", MICROGRANTS_FORM_URL),
+      ".",
+    );
   }
-  groups.append(".");
   build.body.append(
     h("p", "home-text", "Open-source projects built in the open on our channels. Bring a project, or join one."),
     groups,

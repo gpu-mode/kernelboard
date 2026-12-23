@@ -28,10 +28,13 @@ describe("displayUrl", () => {
 });
 
 describe("working groups", () => {
-  it("shows each section's groups as tiles, with counts", async () => {
+  it("omits active working groups when none exist and points to the microgrant program", async () => {
     app = await bootApp("/working-groups", { "/api/me": { data: me } });
     expect(heading("Working Groups")).not.toBeNull();
-    expect(tilesUnder("Active working groups")).toEqual([
+    expect(heading("Active working groups")).toBeNull();
+    expect(tilesUnder("Customer support channels")).toEqual(["Reasoning-Gym", "torchao", "HQQ"]);
+    expect(tilesUnder("Kernel DSL support channels")).toHaveLength(6);
+    expect(tilesUnder("Past working groups")).toEqual([
       "Project Popcorn",
       "Robotics VLA",
       "Factorio Learning Environment",
@@ -39,12 +42,16 @@ describe("working groups", () => {
       "Teenygrad",
       "Triton Puzzles",
       "Triton-viz",
+      "llm.c",
+      "Liger",
+      "Ring-Attention",
+      "TCCL",
     ]);
-    expect(heading("Active working groups")!.parentElement).toHaveTextContent("Active working groups7");
-    expect(tilesUnder("Customer support channels")).toEqual(["Reasoning-Gym", "torchao", "HQQ"]);
-    expect(tilesUnder("Kernel DSL support channels")).toHaveLength(6);
-    expect(tilesUnder("Past working groups")).toEqual(["llm.c", "Liger", "Ring-Attention", "TCCL"]);
-    expect(visible("aside")[0]).toHaveTextContent(/always open to new working groups/);
+    expect(heading("Past working groups")!.parentElement).toHaveTextContent("Past working groups11");
+    expect(visible("aside")[0]).toHaveTextContent(/Start a new working group with the GPU MODE Microgrant Program/);
+    expect(link("GPU MODE Microgrant Program")).toHaveAttribute("href", "/news/microgrants");
+    expect(link("Apply here")).toHaveAttribute("href", "https://forms.gle/dQt16GnvxEzN21pG7");
+    expect(link("Apply here")).toHaveAttribute("target", "_blank");
   });
 
   it("makes a tile with a link the link, labelled by its short host/path", async () => {

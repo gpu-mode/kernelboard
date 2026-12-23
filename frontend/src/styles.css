@@ -2177,6 +2177,15 @@ a.tile:hover {
   font-size: 0.875rem;
   line-height: 1.6;
 }
+.note-text a {
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-decoration-color: rgba(var(--primary-rgb), 0.45);
+  text-underline-offset: 0.15em;
+}
+.note-text a:hover {
+  text-decoration-color: currentColor;
+}
 .group-tile {
   gap: 6px;
   padding: 14px 16px;
