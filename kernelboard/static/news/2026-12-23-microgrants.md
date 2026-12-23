@@ -24,4 +24,4 @@ I'm especially excited about projects in:
 - Compiler / AI codesign
 - Hardware simulation & manufacturing
 
-Of course, I'm open to any interesting systems project even outside that list. **[Apply here](https://docs.google.com/forms/d/e/1FAIpQLSclbjLx5d6ZtcqFMISZCQ6yN-iODBgX7YGoZMy2j4ERe7jj-g/viewform)**. Proposals are reviewed on a rolling basis.
+Of course, I'm open to any interesting systems project even outside that list. **[Apply here](https://forms.gle/dQt16GnvxEzN21pG7)**. Proposals are reviewed on a rolling basis.
