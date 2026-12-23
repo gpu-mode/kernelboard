@@ -11,7 +11,9 @@ from pathlib import Path
 import pytest
 
 FRONTEND_INDEX = Path(__file__).parents[1] / "frontend" / "index.html"
+FRONTEND_ROBOTS = Path(__file__).parents[1] / "frontend" / "public" / "robots.txt"
 DISCORD_CRAWLER = {"User-Agent": "Mozilla/5.0 (compatible; Discordbot/2.0; +https://discordapp.com)"}
+TWITTER_CRAWLER = {"User-Agent": "Twitterbot/1.0"}
 
 
 @pytest.fixture
@@ -21,6 +23,7 @@ def client(app, tmp_path):
     build = tmp_path / "app"
     (build / "assets").mkdir(parents=True)
     shutil.copy(FRONTEND_INDEX, build / "index.html")
+    shutil.copy(FRONTEND_ROBOTS, build / "robots.txt")
     (build / "assets" / "main.js").write_text("console.log('spa')")
     app.static_folder = str(tmp_path)
     return app.test_client()
@@ -50,11 +53,20 @@ def test_old_v2_urls_redirect_permanently(client, path, location):
     assert response.headers["Location"] == location
 
 
+def test_robots_txt_is_served_as_plain_text(client):
+    response = client.get("/robots.txt", headers=TWITTER_CRAWLER)
+    assert response.status_code == 200
+    assert response.mimetype == "text/plain"
+    assert response.get_data(as_text=True) == "User-agent: *\nAllow: /\n"
+
+
 def test_crawler_gets_leaderboard_og_tags(client):
     html = client.get("/leaderboard/339", headers=DISCORD_CRAWLER).get_data(as_text=True)
     assert "<title>conv2d | GPU MODE</title>" in html
     assert '<meta property="og:title" content="conv2d | GPU MODE" />' in html
-    assert '<meta property="og:url" content="https://gpumode.com/leaderboard/339" />' in html
+    assert '<meta property="og:url" content="https://www.gpumode.com/leaderboard/339" />' in html
+    assert '<meta property="og:image" content="https://www.gpumode.com/og-image.png" />' in html
+    assert '<meta name="twitter:image" content="https://www.gpumode.com/og-image.png" />' in html
     assert '<div id="root"></div>' in html
 
 
@@ -67,15 +79,50 @@ def test_crawler_gets_news_post_og_tags(client):
     html = client.get("/news/triangle-multiplication", headers=DISCORD_CRAWLER).get_data(as_text=True)
     title = "New competition problem: Triangle Multiplicative Update | GPU MODE"
     assert f"<title>{title}</title>" in html
-    assert '<meta property="og:url" content="https://gpumode.com/news/triangle-multiplication" />' in html
+    assert '<meta property="og:url" content="https://www.gpumode.com/news/triangle-multiplication" />' in html
+
+
+def test_crawler_gets_clean_escaped_microgrants_og_tags(client):
+    html = client.get("/news/microgrants", headers=TWITTER_CRAWLER).get_data(as_text=True)
+    assert "<title>GPU MODE Microgrant Program | GPU MODE</title>" in html
+    assert '<meta property="og:url" content="https://www.gpumode.com/news/microgrants" />' in html
+    assert '<meta property="og:image" content="https://www.gpumode.com/og-image.png" />' in html
+    assert '<meta name="twitter:url" content="https://www.gpumode.com/news/microgrants" />' in html
+    assert '<meta name="twitter:image" content="https://www.gpumode.com/og-image.png" />' in html
+    expected_desc = (
+        "Merry Christmas everyone. In the old days, you could build a dependency that everyone relied on and "
+        "aura farm. That dynamic doesn&#x27;t make much sense an..."
+    )
+    assert f'<meta name="description" content="{expected_desc}" />' in html
+    assert f'<meta property="og:description" content="{expected_desc}" />' in html
+    assert f'<meta name="twitter:description" content="{expected_desc}" />' in html
+
+
+def test_og_tag_injection_strips_markdown_and_escapes_special_chars():
+    from kernelboard.og_tags import get_og_tags_for_path, inject_og_tags
+
+    og = get_og_tags_for_path(
+        "/news/test-post",
+        get_news_item=lambda _slug: {
+            "title": 'A "Quoted" & <Tag> \\1',
+            "markdown": '## Heading\n\nCheck **[this link](https://example.com)** & "quotes" \\1\n\nMore text.',
+        },
+    )
+    assert og["description"] == 'Heading Check this link & "quotes" \\1 More text.'
+    html = inject_og_tags(FRONTEND_INDEX.read_text(), og)
+    assert "<title>A &quot;Quoted&quot; &amp; &lt;Tag&gt; \\1 | GPU MODE</title>" in html
+    assert (
+        '<meta property="og:description" '
+        'content="Heading Check this link &amp; &quot;quotes&quot; \\1 More text." />' in html
+    )
 
 
 @pytest.mark.parametrize(
     ("path", "title", "url"),
     [
-        ("/", "GPU MODE", "https://gpumode.com/"),
-        ("/competitions", "Competitions | GPU MODE", "https://gpumode.com/competitions"),
-        ("/home", "Competitions | GPU MODE", "https://gpumode.com/competitions"),
+        ("/", "GPU MODE", "https://www.gpumode.com/"),
+        ("/competitions", "Competitions | GPU MODE", "https://www.gpumode.com/competitions"),
+        ("/home", "Competitions | GPU MODE", "https://www.gpumode.com/competitions"),
     ],
 )
 def test_crawler_gets_home_and_competitions_og_tags(client, path, title, url):
